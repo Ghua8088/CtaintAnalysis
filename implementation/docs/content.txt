@@ -1,0 +1,1291 @@
+1518 IEEE TRANSACTIONS ON SOFTWARE ENGINEERING, VOL. 50, NO. 6, JUNE 2024
+Cross-Language Taint Analysis: Generating
+Caller-Sensitive Native Code Speciﬁcation for Java
+Shuangxiang Kan , Yuhao Gao , Zexin Zhong , and Yulei Sui
+Abstract —Cross-language programming is a common practice
+within the software development industry, offering developers a
+multitude of advantages such as expressiveness, interoperability,and cross-platform compatibility, for developing large-scale ap-
+plications. As an important example, JNI (Java Native Interface)programming is widely used in diverse scenarios where Javainteracts with code written in other programming languages,such as C or C++. Conventional static analysis based on a singleprogramming language faces challenges when it comes to tracingthe ﬂow of values across multiple modules that are coded indifferent programming languages. In this paper, we introduceCSS, a new Caller-Sensitive Speciﬁcation approach designed to
+enhance the static taint analysis of Java programs employingJNI to interface with C/C++ code. In contrast to conservativespeciﬁcations, this approach takes into consideration the callingcontext of the invoked C/C++ functions (or cross-languagecontext), resulting in more precise and concise speciﬁcations forthe side effects of native code. Furthermore, CSS speciﬁcallyenhances the capabilities of Java analyzers, enabling them toperform precise static taint analysis across language boundariesinto native code. The experimental results show that CSS canaccurately summarize value-ﬂow information and enhance theability of Java monolingual static analyzers for cross-languagetaint ﬂow tracking.
+Index Terms —Static analysis, taint analysis, cross-language
+program, caller-sensitive speciﬁcation.
+I. INTRODUCTION
+CROSS-LANGUAGE programming, involving the use of
+multiple programming languages w ithin a single software
+project, has become increasingly relevant in today’s diverse
+computing environment. Java, a widely-used language, employs
+the Java Native Interface (JNI) for this purpose. JNI allows Javato interact with C and C++ code, enabling access to functional-
+ities like those in C/C++ libraries, such as OpenCV . However,
+JNI’s use introduces the complexity of development [1]and also
+potential security vulnerabilities [1],[2],[3],[4],[5],[6],[7],
+[8],[9]. These risks are particularly concerning in the context
+Manuscript received 30 August 2023; revised 28 March 2024; accepted
+8 April 2024. Date of publication 27 May 2024; date of current version
+14 June 2024. This work was supported in part by the Australian Research
+under Grant DP210101348 and Grant FT220100391, and in part by thegenerous Aspire Gift Grant from Google. Recommended for acceptance byT. Hall. (Corresponding author: Yulei Sui.)
+Shuangxiang Kan and Yulei Sui are with the University of New South
+Wales, Sydney NSW 2052, Australia (e-mail: shuangxiang.kan@unsw.edu.au ;
+y.sui@unsw.edu.au ).
+Yuhao Gao and Zexin Zhong are with the University of Technology Syd-
+ney, Sydney, NSW 2007, Australia (e-mail: yuhao.gao@student.uts.edu.au ;
+zexin.zhong@student.uts.edu.au ).
+Digital Object Identiﬁ er 10.1109/TS E.2024.3392254of sensitive data exchanges, where malicious information ﬂows
+can inﬁltrate from an app to native code (or third-party libraries)by exploiting a security vulnerab ility through JNIs. This allows
+attackers to bypass speciﬁc s ecurity checks, enabling activities
+such as identity theft and unauthori zed account access [4],[5],
+[6],[7],[10].
+Static taint analysis is increasingly becoming an impor-
+tant technique to ens ure security for multi-module and multi-
+language frameworks [11],[12],[13],[14]. When undertaking
+cross-l anguage static analys is, there are typically two strategies
+to consider. The ﬁrst strategy involves compiling different pro-gramming languages into a singular intermediate representation
+(IR) [9],[15],[16],[17],[18],[19]. The limitation of this
+approach is the intrinsic and distinct features among differentprogramming languages, creating a common IR to encompass
+programs written in disti nct languages can be very challeng-
+ing. Another limitation is the potential loss of information and
+inconsistencies when using a uniﬁed IR for analyzing different
+languages. In these tools [20],[21],[22], different languages are
+compiled into a uniﬁed IR separ ately. To accommodate multiple
+languages, compromises in the uniﬁed IR are often made due
+to separate compilation for distinct semantics of each language.Representing precisely the semantics at the border between two
+languages is challenging. For example, in JNI programs, Java
+and C/C++ have static and dynamic binding modes and distinctnaming conventions. In addition, C/C++ consistently represents
+all Java objects as jobject without distinguishing speciﬁc Java
+object information. Even if a uniﬁed IR representing both Javaand C/C++ code is used for later analysis, it may still fail to
+produce the desired results due to the loss of jobject informa-
+tion. The uniﬁed IR has to preserve all these API behaviors.As high-level languages evolve, modifying the design or imple-
+mentation of the uniﬁed IR is also challenging. Accommodating
+all possible behaviors from high-level languages by modifyingthe uniﬁed IR is very hard and sometimes cost-ineffective.
+The second strategy utilizes s peciﬁcations (including sum-
+maries and stub functions) to encapsulate the value-ﬂow side-
+effects of native methods [9],[23],[24]. The speciﬁcation-based
+approach repres ents another way of pe rforming c ross-l anguage
+analysis where the existing single-language analyzers (e.g., Java
+analyzers) together with their various analysis algorithms can
+be reused with light or even no modiﬁcations. The speciﬁcation-based approach, which centers on analyzing a summarized or
+condensed version of a library function rather than the entire
+function, has demonstrated its practicality in real-world cross-language and cross-module static analysis scenarios. However,
+0098-5589 © 2024 IEEE. Personal use is permitted, but repub lication/redistribution requires IEEE permission.
+See https://www.ieee.org/publications/right s/index.html for more information.
+Authorized licensed use limited to: SASTRA. Downloaded on January 21,2026 at 11:33:26 UTC from IEEE Xplore.  Restrictions apply. 
+
+KAN et al.: CROSS-LANGUAGE TAINT ANALYSIS: GENERATING CALLER-SENSITIVE NATIVE CODE SPECIFICATION FOR JA V A 1519
+Fig. 1. A data leakage JNI example (simpliﬁed).
+automatically generating highly precise speciﬁcations for
+large-sized programs that in volve multiple languages can pose
+signiﬁcant challenges. This is due to the fact that speciﬁcations
+heavily depend on the analyzers, such as different value-ﬂowor vulnerability checkers. The cu rrent cross- language st atic
+analysis approach often entails the creation of speciﬁcations
+either manually or automatically for each languageindependently, without consi dering the cross-language
+calling contexts, like calling context in Java that makes use of
+native libraries.
+To illustrate, Fig. 1is a simpliﬁed Android case of
+sensitive information leakage within the Gumen family
+in the Android Malware Dataset [25]. This case shows
+data leakage by transmitting the device’s IMEI from the
+Java layer’s processReplyMsg() method to the C++ code’s
+Java_SdkUtils_s tringFromJNI() function (the counterpart of
+stringFromJNI() method in the Java code). A conventional
+approach to speciﬁcation genera tion prioritizes analysis
+soundness by accounting for all conceivable caller information
+and calling contexts. Nonethel ess, such speciﬁcations
+frequently suffer from redundancy and imprecision. Forexample, in the initial caller- insensitive s peciﬁcation, the
+“Case 2 ” branch within the C++ program’s speciﬁcation
+becomes redundant if it’s established that there is onlyone calling context for stringFromJNI() from the Java
+program callers. A more concise and precise caller-sensitive
+speciﬁcation can be created, ensuring that sandtare always
+non-aliases. This accurately summarizes all feasible execution
+scenarios by considering all available code in both the Java
+and C++ programs. Our insight is that speciﬁcations for
+available source code (wr itten in multiple languages) beneﬁt
+from cross-language caller-sensitive summarization, whichproduces more precise and compact speciﬁcations than a
+single-language (e.g., C/C++) based conservative approach.
+Given that JNI interactions often require C/C++ code toinvoke Java methods and access ﬁelds while relying on
+Java class or object information, conducting an independent
+analysis of C/C++ to over-approximate all possible inputto native code can lead to the generation of redundant and
+imprecise speciﬁcations (as detailed in Section II-B1 ). Note
+that speciﬁcations may need to be updated if the availablesource code including caller information is changed.
+In this paper, we introduce a new approach named Caller-
+Sensitive Speciﬁcation (CSS) to generate precise and concise
+speciﬁcations for native calls within JNI environments. Given
+its automated speciﬁcation extraction approach, CSS aims to
+improve efﬁciency and reduce the size of speciﬁcations totrack value-ﬂows across JNI programs. Unlike the conventional
+approach of analyzing isolated C/C++ functions, our caller-
+sensitivity pertains to contextual information (including aliases,method signatures, and tainted ﬂows) across language bound-
+aries, that is when a native callee is called by Java caller
+methods. The soundness of CSS is based on the assumption
+that all source code is available. This strategy enables us to
+identify the data attributes existing at the boundary betweenJava and C/C++ interactions – for instance, direct and indirect
+value-ﬂows via parameter passings and returns. Subsequently,
+utilizing insights provided by the Java analyzer, the C/C++
+static analyzer contributes to the extraction of value-ﬂows of
+the corresponding native C/C++ functions. The outcomes of
+the C/C++ function’s value-ﬂows are conveyed back to the Javaanalyzer in the form of a speciﬁca tion, namely CSS, facilitating
+the iterative value-ﬂow analysis.
+Incorporating the cross-language context of called native
+functions into summarization can reduce redundancy with im-
+proved analysis efﬁciency and reduced storage space. Further-
+more, our automated CSS approach can be used as a compactprogram representation for existing single-language static an-
+alyzers to aid in cr oss-language modeli ng. This compatibility
+empowers static analyzers to seamlessly execute effective cross-
+language static analysis with slight code adjustments. Though
+more precise given caller-sensitive information, the soundnessof CSS is based on the availability of both Java and native
+source code. The speciﬁcations interface, capable of accom-
+modating methods from diverse languages, demonstrates its
+versatility by supporting new languages without necessitating
+extensive modiﬁcations.
+In summary, the following are our contributions:
+•We introduce CSS, a new caller-sensitive speciﬁcation
+approach designed to enhance the static value-ﬂow analy-
+sis of JNI programs. This approach, which takes into ac-count the calling context acr oss languages, yie lds precise
+and compact speciﬁcations fo r efﬁcient cross-language
+analysis.
+•CSS integrates smoothly with Java static analysis tools
+speciﬁcally for JNI contexts. The incorporation of our
+proposed caller-sensitive speciﬁcations enables these tools
+to handle Java/Native interactions more efﬁciently within
+their existing frameworks.
+•We have conducted comprehensive experiments aimed at
+comparing the value-ﬂow analysis using CSS in JNI pro-
+grams. Through the application of CSS, existing Java staticanalyzers demonstrate enhanced performance in tracing
+value-ﬂow within JNI programs, outperforming current
+cross-l anguage approaches.
+Authorized licensed use limited to: SASTRA. Downloaded on January 21,2026 at 11:33:26 UTC from IEEE Xplore.  Restrictions apply. 
+
+1520 IEEE TRANSACTIONS ON SOFTWARE ENGINEERING, VOL. 50, NO. 6, JUNE 2024
+Fig. 2. JNI interoperation.
+II. B ACKGROUND AND MOTIVATING EXAMPLE
+A. JNI Interoperation
+The Java Native Interface (JNI) is a mechanism enabling
+Java code to interact with native code in languages like C
+and C++ (In this paper, the terms “native code” and “C/C++code” are used inter changeably). It facilitates Java methods to
+call native functions and vice versa. This is particularly useful
+for accessing platform-speciﬁc features or using performance-critical libraries wr itten in native languages.
+JNI calls. JNI enables the development of cross-language
+programs, allowing developers to use Java and C/C++ seam-
+lessly in a simple workﬂow like Fig. 2. This process involves
+declaring and calling a “ native ” method in Java, which corre-
+sponds to a C++ callee function in C/C++. The Java code is
+compiled to Java bytecode, while the C/C++ code is compiled to
+binary code within a dynamic library. The Java Virtual Machine(JVM) facilitates JNI calls, enab ling communication between
+the Java bytecode and binary code during program execution.
+Binding modes. There are two binding modes for JNI
+development: static binding and dynamic binding. Static
+binding links a native method directly to its implementa-
+tion during compilation, with a ﬁxed function name for-mat like Java_PackageName_ClassName_MethodName (e.g.,
+Java_SdkUtils_s tringFromJNI() in Fig. 1), determined at com-
+pile time. Additional macros and keywords, such as JNIEX-
+PORT andJNICALL , ensure proper linkage between Java and
+native code. The JNIEnv* pointer refers to the JNIEnv interface,
+providing JNI functions to interact with the Java runtime, and
+thejobject orjclass is a reference to the invoking Java object
+or class. On the other hand, dynamic binding allows registeringnative methods at runtime using any naming scheme through
+theRegisterNatives() function and the JNI_OnLoad() function
+during native library initialization.
+JNI functions. JNI provides a set of functions, such as
+locating classes, accessing methods and ﬁelds, and creating
+objects, that facilitate communication between Java and na-tive code. JNI functions serve as a bridge between the two
+worlds, enabling seamless interaction and communication. By
+using these functions , developers can ex tend the capabilities
+of Java applications by leveraging platform-speciﬁc features
+and performance-critical native lib raries. For example, JNI
+function FindClass() can locate a Java class using its fully
+qualiﬁed name.B. Motivating Example
+Fig.3illustrates a JNI example demonstrating how sensitive
+data propagates between Java (Fig. 3(a)) and C++ (Fig. 3(b)).
+The interface void native_c_callee(User, User) , declared with
+the “ native ” keyword, serves as the entry point for the Java
+code to execute the corresponding C++ function. The function
+void Java_JavaCaller_native_c_callee (JNIEnv*, jobject, job-ject, jobject) (Lines C2 and C3) represents the C/C++ function
+implementation of this native method, which will handle the
+data that passed from the Java side.
+The method caller() (Line J3) in the Java side loads the
+sensitive user data (Line J5) from the request and stores it in
+an object of User . In addition, another object
+loginUser will
+load and store the object user (Line J7). Because the loginUser
+anduser refer to the same memory, loginUser.username and
+user.username are aliased. Finally, the C++ function will be in-
+voked at Line J8 by calling the native method native_c_callee()
+with two aliased arguments user andloginUser .
+In C++ function void Java_JavaCaller_native_c_callee (),
+there exists a potential data leakage of sensitive source data.
+Theusername of the second parameter, b, is obtained through
+the three JNI functions at Lines C7-9 and then stored into theuserInfo of object model (Line C10), ultimately being leaked to
+a log ﬁle by calling Log.print() at Line C11. Since b.username
+anda.username are aliased, a.username is also leaked when
+calling Log.print() . Next, we will brieﬂy compare CSS and
+other approaches when building native summarizations to tracesensitive data and detect information leakages across languages.
+1) Taint Analysis With Calle r-Insensitive Speciﬁcation
+(CIS): Conventional Java static analyzers typically conduct a
+manually deﬁned solution for native library summarizations.
+These approaches require developers or users to provide value-
+ﬂow speciﬁcations that identify source-to-sink paths of the na-tive functions for the analyzers [26],[27]. However, ensuring
+the accuracy of manually deﬁned speciﬁcations can be chal-
+lenging because they are often i solated from t he cro ss-language
+calling context, which is caller-in sensitive (Caller-insensitive
+Speciﬁcation, CIS), and mainly focuses on analyzing the be-
+haviour of native functions. As a result, the accuracy of suchspeciﬁcations is hard to guarantee. Furthermore, these manually
+deﬁned speciﬁcations either selectively consider certain cases
+(such as excluding alias situations) or include all possible taint
+and alias situations.
+Optimistic handling of JNIs. If the analysis is con-
+ducted exclusively on Java_JavaCaller_native_c_callee (), the
+ﬁrst challenge is JNI functions. As the C/C++ analyzer en-
+counters getObjectClass(b) at Line C7, it faces difﬁculty in
+obtaining information about the object b, which results in a
+broken value-ﬂow of the taint analysis at this line. This hinders
+the creation of a valid source-sink speciﬁcation, as depictedin the ObjectClass-unavailable speciﬁcation in Fig. 3(c). This
+optimistic approach assumes no side effects on unresolved JNI
+functions, simplifying analysis but risking unsound results.
+Pessimistic handling of JNIs. Even if a C/C++ analyzer
+has access to information about object b, in order to main-
+tain soundness, the pessimistic or conservative approach as-sumes that C/C++ code can execute any action. A conservative
+Authorized licensed use limited to: SASTRA. Downloaded on January 21,2026 at 11:33:26 UTC from IEEE Xplore.  Restrictions apply. 
+
+KAN et al.: CROSS-LANGUAGE TAINT ANALYSIS: GENERATING CALLER-SENSITIVE NATIVE CODE SPECIFICATION FOR JA V A 1521
+Fig. 3. An illustrating JNI example with Java and native code.
+speciﬁcation would include the following two alias cases for
+the function Java_JavaCaller_native_c_callee() :
+Case 1: alias(arg0, arg1) == true (red value-ﬂow 1/circlecopyrt)
+Scallee=/angbracketleftFrom:{arg0&arg1}.username ,To:Log.
+print()/angbracketright
+Case 2: alias(arg0, arg1) == false (blue value-ﬂow 2/circlecopyrt)
+Scallee=/angbracketleftFrom:arg1.username ,To:Log.print()/angbracketright.
+For the conservative speciﬁcation in Fig. 3(d),pts(v) represents
+the points-to set of variable v, Lines C7-9 are simpliﬁed to char
+*name = b.getUsername(); for easy understanding. However,
+these redundancy cases in CIS can impact the analysis efﬁ-
+ciency if the conditions are comp licated in large-size summa-
+rizations, and it could also lead to over-tainting and impact the
+performance of the analysis.
+2) Taint Analysis With Caller-Sensitive Speciﬁcation
+(CSS): A taint analyzer with CSS typically comprises a Java
+analyzer and a C/C++ analyzer, each responsible for analyzing
+the speciﬁc programming language. The Java analyzer ﬁrstperforms taint analysis on the Java side and traces the
+propagation of sensitive data. In this example, the source data
+of the username loaded from the request is marked and traced
+by the Java taint analyzer. Due to loginUser and user are
+made to be aliases at Line J7, and thus loginUser.username is
+also tainted. When calling native method native_c_callee (), as
+the Java analyzer lacks traceab ility to C/C++ code, the taint
+analysis will be handed over to the C/C++ analyzer. Prior to this,the Java analyzer will generate a caller speciﬁcation S
+caller=
+/angbracketlefttaint:{arg0&arg1}.username ;alias:{arg0,arg1};arg
+Types:{User,User}/angbracketrightthat includes cross-language context
+information about this native call.
+The C/C++ analyzer then takes over the analyzing
+task using the caller speciﬁcation Scaller . Because Scaller
+contains the object information of b(i.e., User in the
+caller), the functionality of three JNI functions can be
+successfully parsed, leadi ng to the retrieval of b’s username.
+b.username is ultimately leaked to the Log.print() function.
+SinceScaller indicates that b.username and a.username are
+aliased, a.username also leaks to the Log.print() function.
+When the analysis on the C/C++ side is completed, a
+speciﬁcation representing the taint analysis result in the
+C/C++ side of the callee is generated in the form of Scallee=
+/angbracketleftFrom:{arg0&arg1}.username ;To:Log.print()/angbracketright(Caller-
+sensitive speciﬁcation in Fig. 3(e)). This generated speciﬁcation
+is then sent back to the Java analyzer for further taint tracing.The above value-ﬂow analysis process reveals that accurate
+value-ﬂow for C/C++ functions is achieved given the
+knowledge of cro ss-language contexts.
+3) Taint Analysis With JN-SAF and JuCify: JN-SAF
+[28] is an Android static analysis framework that handles
+native method calls. It constructs the call graph from re-
+quest.getUsername() toLog.print() and performs taint analysis.
+While JN-SAF can identify the source-to-sink path in this small
+Authorized licensed use limited to: SASTRA. Downloaded on January 21,2026 at 11:33:26 UTC from IEEE Xplore.  Restrictions apply. 
+
+1522 IEEE TRANSACTIONS ON SOFTWARE ENGINEERING, VOL. 50, NO. 6, JUNE 2024
+Fig. 4. The workﬂow of our cross-language taint analysis with caller-sensitive speciﬁcations.
+example, its scalability is constr ained for larger programs due
+to path explosion problems with Angr’s [29] symbolic execu-
+tion. Moreover, it may yield inconsistent results when dealing
+with binary code compiled at different optimization levels [30].
+Another Android static analysis framework, JuCify [17],a i m s
+to construct a uniﬁed model for Android code. However, Jucify
+is unable to reconstruct the behavior of pure native functions.Consequently, its tainted ﬂow is broken at setUserInfo() and
+print() . These limitations affect th e accuracy and scalability of
+cross-language static analysis in these tools.
+III. M
+ETHODOLOGY
+A. Workﬂow
+Fig.4illustrates our taint analysis workﬂow with CSS for JNI
+programs. It starts by analyzing the bytecode to identify tainted
+data sources. To demonstrate the generalization of our CSS
+summarization, we use recent popular taint analyzers Flowdroid[13],T a i - e [27] and, WALA [21] for Android and Java. Ana-
+lyzers are employed to track the ﬂow of tainted data and gather
+contextual information for specifying native method callers.Upon ﬁnding a called native method (Step 1/circlecopyrt) with tainted
+arguments (Step 2/circlecopyrt), it checks whether the same calling context
+has been previously analyzed (Step 3/circlecopyrt). If the same calling
+context analysis has been performed before, the Java static
+analyzer will reuse the pre-generated native call speciﬁcation
+to reduce redundant analysis (Step 4/circlecopyrt). Otherwise, a caller
+speciﬁcation (Step 5/circlecopyrt) is generated to record the current native
+calling context.
+The caller speciﬁcation contains method signature, and infor-
+mation about tainted and aliased arguments. For callee spec-
+iﬁcation, we use SVF, a C/C++ static analyzer [12],[31] to
+combine this information with LLVM IR to identify native
+functions (Step 6/circlecopyrt) and annotate tainted and aliased arguments
+(Step 7/circlecopyrt). Sources and sinks in native code are identiﬁed based
+on caller speciﬁcations and user conﬁgurations (Step 8/circlecopyrt).
+The Sparse Value-Flow Graph (SVFG) [31] (Step 9/circlecopyrt) repre-
+sents interprocedural value-ﬂows across C/C++ functions, help-ing identify paths from native sources to native sinks. A caller-
+sensitive speciﬁcation for each callee is generated using SVFG
+(Step 10/circlecopyrt), including native method signatures, callbacks, nativesources of tainted data and sinks. This speciﬁcation is then sent
+back to the Java static analyzer to continue the analysis. Asillustrated in Fig. 4, the process of generating caller and callee
+speciﬁcations is conducted in an iterative manner until a ﬁxed
+point is reached (Step 11/circlecopyrt).
+B. Caller Speciﬁcation Extraction on Java Side
+We employ alias analysis and taint analysis in a Java taint
+analyzer (e.g., FlowDroid, Tai-e and, WALA) to construct callerspeciﬁcations. In these tools, a forward taint analysis is in-
+tegrated with an on-demand alias analysis. A native callee
+function can be invoked by multiple callers from Java codewith each call involving different arguments being passed to
+the callee’s parameters. Please note that our caller-sensitive ap-
+proach, unlike the traditional contex t-sensitive anal ysis, focuses
+on language boundaries, where the caller-sensitive contextual
+information transferred to native code can be computed throughany (context-insensitive or context-sensitive) Java alias and taint
+analysis. We consider the argument information passed from the
+Java side caller before extracting value-ﬂow speciﬁcations forC/C++ side functions. By following this approach, we can gen-
+erate speciﬁc speciﬁcations that precisely reﬂect the program’s
+behavior, as opposed to relying on a single, all-encompassingconservative speciﬁcation that might fail to accurately capture
+the caller-sensitive behaviors.
+The analysis begins by identifying sources and sinks, after
+which data from the input sources is labeled starting from the
+entry points. Throughout this process, each callsite is examined
+to determine if the method being called is a native method(indicated by the “ native ” keyword in its declaration). If the
+method is native and its arguments contain source data when
+being invoked, a three-tuple speciﬁcation
+Scaller=(Se,D,A)
+(Fig. 5) is generated to capture the calling context of this
+native method.
+Speciﬁcally, Secontains the signature of the called native
+method, including fully qualiﬁed method m(package name,
+class name, and method name), the return type rand the list
+ofnparameter types P. In order to identify tainted argu-
+ments and aliases, DandAare introduced. Drepresents a list
+of arguments indicating which argument aiis tainted or not
+Authorized licensed use limited to: SASTRA. Downloaded on January 21,2026 at 11:33:26 UTC from IEEE Xplore.  Restrictions apply. 
+
+KAN et al.: CROSS-LANGUAGE TAINT ANALYSIS: GENERATING CALLER-SENSITIVE NATIVE CODE SPECIFICATION FOR JA V A 1523
+Fig. 5. Three-tuple caller speciﬁcation.
+(taint(ai)=true orfalse ).Arepresents a list of pairs of argu-
+ments, where each pair ( aj,ak) represents an alias relationship
+between argument ajand argument ak(alias(aj,ak)=true or
+false ). If tainted data and aliases occur at a deeper level within
+the arguments, such as aj.fandak.g, we mark the speciﬁc level
+of the taint and alias relationships in ﬁelds DandA.
+When marking tainted parameters, a recursive access path
+may arise. For example, when a parameter’s ﬁeld points back
+to the parameter itself ( a.f = a ), the length of the access path can
+potentially become inﬁnite ( a.f,a.f.f,a.f.f...f ). We use k-limiting
+[32] to address this issue. We set a ﬁxed value k, signifying
+the maximum length for all access paths within our analysis. In
+cases where the analysis produces an access path that surpasses
+this predetermined value k, it is truncated and annotated with
+an asterisk. For instance, when k=2 ,“ o.f.f.f ” is represented
+as “o.f.f.* ” and all objects pointed to by ﬁelds after “ o.f.f”a r e
+considered tainted. Moreover, using k-limiting to truncate the
+access path is sound because o.f.f.f is a subset of o.f.f, and using
+o.f.f to represent o.f.f.f will cause the result of static analysis to
+be conservative.
+But before generating a new Scaller , the Java analyzer will
+check whether the same native call context has been encoun-
+tered previously. This context involves the call to the same
+native method and the same aliases and tainted ﬂows. If such acontext has occurred before, it reuses the existing native call
+speciﬁcation ( S
+callee ) and continues the analysis of the Java
+code. Otherwise, a new Scaller is generated for the subsequent
+C/C++ code analysis.
+For example, the caller speciﬁcation Scaller of Java method
+caller() is like the format of Fig. 6.calleeMethod (Field
+Se) records the signature of the invoked native method na-
+tive_c_callee() .taintedArgs (Field D) and aliasArgs (Field A)
+indicate that the username of ﬁrst and second arguments of this
+native call are both tainted and aliased.
+C. Callee’s Value-Flow Speciﬁcation Extraction on C/C++
+Side
+Once the caller speciﬁcation Scaller is generated, it will be
+used by C/C++ analyzers to produce the callee speciﬁcation
+with source-sink information for native functions. The caller
+speciﬁcations are combined with the LLVM IR compiled byC/C++ code to produce a CSS containing the value-ﬂows of
+tainted arguments.
+Fig.4illustrates the ﬁve steps in volved in generating a caller-
+sensitive (callee) speciﬁcation:
+•Native function identiﬁcation : Accurate mapping of a
+native method in Java to its corresponding function inFig. 6. Caller’s speciﬁcation extraction.
+C/C++ is necessary to locate the implementation code of
+the method, as naming conventions for native methods
+differ between the two languages.
+•Taint and alias arguments annotation : This step can
+assist in more precisely tracking tainted arguments in de-
+termined native function and identifying alias relationshipsamong them.
+•Sources and sinks determination in native code :N a t i v e
+sources and sinks need to be speciﬁed to generate interpro-cedural value-ﬂows in native code.
+•Sparse value-ﬂow graph (SVFG) construction : Sparse
+value-ﬂow graph is then constructed to capture the def-use
+chains of variables for sources and sinks.
+•Caller-sensitive speciﬁcation generation : This is accom-
+plished by solving graph reachability on SVFG, which
+entails traversing from sources to sinks in native code.
+According to whether the sources can reach the sinks, thecorresponding speciﬁcation is generated.
+Before the ﬁve steps mentioned earlier, C/C++ code is con-
+verted to LLVM IR using clang or other tools. In LLVM IR,
+each instruction is in Static Single Assignment (SSA) form, en-
+suring that each variable is assigned only once. LLVM IR com-
+prises two types of variables: top-level variables and address-taken variables. Top-level variables, which consist of stack vir-
+tual registers (preﬁxed with “%”) and global variables (preﬁxed
+with “@”), are explicit and maintain the SSA form. On the otherhand, address-taken vari ables are accessed i ndirectly through
+“Load ”o r“ Store ” instructions and encompass stack objects,
+heap objects, and global objects.
+1) Native Function Identiﬁcation: As described in Section
+II-A, the naming conventions for native methods differ between
+Java and C/C++. In Java, native methods are typically declared
+using the “ native ” keyword, followed by the method signa-
+ture. To ensure accurate mapping between Java and C/C++,functions that adhere to the JNI naming rules and those regis-
+tered dynamically through (env)→RegisterNatives() within the
+JNI_OnLoad() function in C/C++ code will be searched to ﬁnd
+Authorized licensed use limited to: SASTRA. Downloaded on January 21,2026 at 11:33:26 UTC from IEEE Xplore.  Restrictions apply. 
+
+1524 IEEE TRANSACTIONS ON SOFTWARE ENGINEERING, VOL. 50, NO. 6, JUNE 2024
+Fig. 7. A fragment of LLVM IR and its memory SSA form of the motivating
+example in Fig. 3.
+the counterpart of the Java native method (green curved arrow
+in Fig. 7).
+2) Taint and Alias Arguments Annotation: FieldsD(tain-
+tArgs) and A(aliasArgs) in Scaller a r eu s e da f t e rt h eC / C + +
+function is determined. Dis used to mark which arguments
+are “tainted”, which can help eliminate the inﬂuence of other
+“untainted” arguments and focus only on the tainted ones. Ais
+used when allocating abstract objects for the C/C++ function
+arguments. If two arguments are aliased, only one object is
+allocated for both of them. Conversely, if they are not aliased,then two different objects are allocated for each of the argu-
+ments, respectively. For example, in Fig. 7, since taintedArgs
+(FieldD)i nS
+caller indicates that the ﬁeld username of ﬁrst
+and second arguments are tainted, then the objects pointed by
+a.username andb.username are marked as sources and their
+value-ﬂows will be tracked. In addition, aliasArgs (FieldA)
+indicates that parameters aand bare aliased, so only one
+objectobj1is assigned to a.username andb.username (blue
+curved arrow).
+3) Sources and Sinks Determination in Native Code: The
+parameters indicated in the ﬁeld DofScaller are marked as
+sources (or native sources), such as the ﬁeld username of the
+ﬁrst and second parameters in Fig. 7. Sinks in native code (or
+native sinks) need to determine whether the tainted data ﬂows to
+return value or is leaked to the outside world (data conﬁdential-
+ity is violated). Some sink functions can be conﬁgured before
+the analysis, such as fprintf() or__android_log_print() , to check
+whether native sources are used as arguments of these native
+sink functions. In the motivating example, we are interested in
+whether the user’s name orpassword information is written to
+the logs, so Log.print() is marked as a native sink.
+4) Sparse Value-Flow Graph (SVFG) Construction: Sparse
+pointer analysis propagates pointer information from variabledeﬁnitions to their uses through pre-computed def -use chains.
+Sparse value-ﬂow graph (SVFG) [31],[33] captures def-use
+chains and value-ﬂow via assignments for all memory loca-tions represent ed by both top-level and address-taken pointers.
+After getting the S
+caller and LLVM IR, SVFG is constructed
+to capture the value-ﬂow paths within and across proceduralboundaries. During the construction of SVFG, the side-effects
+of instructions such as “ Load ”, “Copy ”, “Store ”, “Phi”, and
+“Call” are annotated using χandμfunctions. χandμfunctions
+were used to represent potential defs and uses of a memory
+objectoat stores or loads, where μ(o)indicates the use of
+variableo, ando=χ(o)represents the def and use of o[34].
+However, JNI C/C++ functions differ from regular C/C++
+functions and require addressing the following three issues:
+a) Constructing points-to sets of arguments :Before
+constructing the SVFG of a determined C/C++ function, one
+challenge is that the caller on the C/C++ side is absent, as thecaller resides on the Java side. Consequently, the points-to set
+of the arguments is initially empty. To resolve this, it becomes
+necessary to construct the points-to sets of the arguments basedon the ﬁelds DandAin the caller speciﬁcation S
+caller . When
+multiple arguments have alias relationships, only one object is
+created (e.g., obj1in Fig. 7). Conversely, for arguments without
+alias relationships, separate objects are created.
+b) JNI type conversion functions modeling :Another
+difﬁculty in building the SVFG arises from JNI-provided func-tions. JNI functions are a set of native programming interfaces
+provided by the JDK, enabling developers to interact with Java
+objects, ﬁelds, and methods in native code. Type conversionfunctions are a subset of JNI functions speciﬁcally used to con-
+vert data between Java and C/C++ data types. Given the distinct
+data type systems between Java and C/C++, JNI functions play
+a crucial role in Java and C/C++ communication.
+CSS aims to automatically summarize the native application
+code (C/C++ code) by modelling the behaviour of JNI APIs.
+These APIs when used in C/C++ have pre-deﬁned semantics.
+CSS supports modeling of JNI interactions between Java andC in a caller-sensitive manner for precise summarization of
+native code. When compiling JNI functions into LLVM IR,
+their source code is often not included. We have abstracted theirside-effects to address this challenge in value-ﬂow analysis.
+This strategy improves value-ﬂow analysis by focusing on user-
+deﬁned logic and efﬁciently handling the complexities of JNIfunctions. For example, we replaced the body of const char*
+addr = env →GetStringUTFChars(env, addr_, NULL) , which
+retrieves a pointer to a UTF-8 encoded string representing a JavaString object, with a store statement *addr=addr_ , allowing us
+to handle JNI functions without access to their source code.
+c) JNI callbacks to java methods and ﬁelds handling :
+In native code, when callbacks to Java ﬁelds and methods are
+needed, a series of JNI functions are used. These functionscontain the complete signatures of the Java ﬁelds and methods
+being called back, such as class names, method names, and,
+types. If C/C++ analysis can correctly resolve the callbacksbased on the signatures of the Java ﬁelds and methods, we will
+parse these callbacks. For example, Lines L5-7 are considered
+an operation to retrieve the “ username ” ﬁeld of object b.F o r
+Authorized licensed use limited to: SASTRA. Downloaded on January 21,2026 at 11:33:26 UTC from IEEE Xplore.  Restrictions apply. 
+
+KAN et al.: CROSS-LANGUAGE TAINT ANALYSIS: GENERATING CALLER-SENSITIVE NATIVE CODE SPECIFICATION FOR JA V A 1525
+Fig. 8. Four-tuples callee speciﬁcation.
+callbacks with tainted values that the C/C++ analysis cannot
+resolve, we record the signatures of callback Java ﬁelds ormethods and mark which ﬁeld or argument is tainted. This
+information is then passed to the Java analyzer after native
+code analysis.
+5) Caller-Sensitive Speciﬁcation Generation: Once
+the SVFG is built, the value-ﬂow paths of top-level andaddress-taken variables can be obtained by solving a graph
+reachability problem on it. Fo r example, the value-
+ﬂow of address-taken variables obj
+1in Fig. 7is
+L3→L4→L9→L12→L15(red curved arrow). Finally,
+the value-ﬂow passed in the function Log_print() through
+an argument. Then a four-tuple caller-sensitive speciﬁcationS
+callee=(Se,Q,B,J), as shown in Fig. 8, is created to record
+the tainted value-ﬂow.
+Scallee is similar to Scaller , but ﬁelds DandAinScaller are
+replaced by QandBinScallee . Additionally, we introduce J
+to record call-back Java methods Sor Java ﬁelds Fin native
+code, where Fcontains ﬁeld names and types. When Scallee
+is returned to the Java static analyzer for use, Seis used to
+identify and locate which native method is called. Qcontains
+the taint arguments ﬂowing to a sink in the native function.Bindicates the destination of the tainted arguments in Q.B
+has two destinations: retmeans that it ﬂows back to the Java
+side through the return value, S
+kis the signature of the sink
+function, indicating that arguments in Qﬁnally ﬂows to the
+sink function. Jcontains Java methods and ﬁelds that are ac-
+cessed sequentially in the order they are invoked from the native
+code callback.
+For instance, Fig. 9shows the CSS of the function
+Java _JavaCaller _native _c_callee(), which captures the
+tainted value-ﬂow originating from the ﬁeld username
+of ﬁrst and second arguments ( From: [arg0.username,
+arg1.username] ) and directs it towards the native function
+Log.print() (To: [Log.print()] ). Because we can deduce from
+Scaller ’s parameter information that the role of Lines L5-7 in
+Fig. 7is to retrieve the username from b,s ocallbacks (Field
+J)i nF i g . 9is empty. Otherwise, we need to record callback
+information for Java ﬁelds.
+IV . E VALUATION
+We present the evaluation of our CSS, aiming to assess its
+ability to precisely summarize the value-ﬂows of the native
+code to be used by existing Java analyzers. We conducted threeexperiments to validate our approach.
+Experiment 1: Android benchmark NativeFlowBench For
+this experiment, we utilize the benchmark Native FlowBench asintroduced in a previous study [28]. This benchmark contains
+23 hand-crafted Android JNI applications, offering a wide spec-
+trum of interoperab ility features. Our anal ysis employs Flow-
+droid [13] to conduct value-ﬂow analysis on the Java code and
+SVF [12],[31] for C/C++ code. This combination of analysis
+tools allows us to evaluate the effectiveness of CSS in trackingvalue-ﬂows across both Java and C/C++ components of these
+Android applications.
+Experiment 2: Java benchmark JavaNativeBench .To
+further evaluate the robustness of CSS, we create a set of
+custom-designed applications JavaNativeBench that simulate
+real-world JNI interactions. These applications are crafted tocover scenarios not addressed in Experiment 1 . We leverage Tai-
+e[27],W A L A [21], Flowdroid, and, JN-SAF to perform value-
+ﬂow analysis. In addition, we conduct a comparat ive experiment
+between CSS and another summary-based approach to evaluate
+the quality of CSS.
+Experiment 3: Real-world JNI projects. To assess the
+practical applicability and correctness of CSS within real-world
+contexts, we examine ten real-world JNI applications sourcedfrom Github. These applications represent diverse Android
+projects that ext ensively utilize JNI, pro viding a comprehensive
+and robust evaluation platform for our CSS approach. We useFlowDroid for value-ﬂow analysis on the Java components and
+SVF for the C/C++ components.
+Spanning these three experiments, our objective is to demon-
+strate the effectiveness of the proposed CSS in precisely sum-
+marizing value-ﬂows within the native code and proﬁciently
+tracing value-ﬂows across JNI programs. Utilizing FlowDroid,Tai-e and, WALA for Android and Java applications separately
+demonstrates how CSS integrates with various Java static an-
+alyzers, demonstrating its ab ility to improve single-language
+analyzers for cross-language analysis.
+Environment setup. All of our evaluations were performed
+on 12th Gen Intel(R) Core(TM) i7-12700 with 16GB of RAM.
+The O.S. is Ubuntu 22.04.3 LTS with Linux 6.2.0-33-generic
+64-bit. Before experimenting with each project, sources andsinks will be predetermined, and a manual check for ground
+truths will be conducted to conﬁrm the existence and number
+of paths from sources to sinks. Additionally, projects with ex-cessively long running times due to bugs in the baseline tools
+will be manually terminated to ensure a fair comparison.
+The experimental results are publicly available
+1.
+A. Results on NativeFlowBench Benchmark
+InNativeFlowBench , all the projects are Android-based.
+Therefore, we chose a popular Android static analysis tool,
+Flowdroid [13], as a baseline in this experiment. JN-SAF [28]
+and JuCify [17] are two tools directly related t o cro ss-language
+taint analysis. Both can perform source-sink data ﬂow analysisfor Android apps and only require specifying sources and sinks
+for the experimental projects. A dditionally, we integrated CSS
+into Flowdroid to assess whether our proposed approach can
+1https://drive.google.com/drive/folde rs/1KCneXc8NY80pE zk1nvjoiB6LB8-
+D_F3S?usp=sharing
+Authorized licensed use limited to: SASTRA. Downloaded on January 21,2026 at 11:33:26 UTC from IEEE Xplore.  Restrictions apply. 
+
+1526 IEEE TRANSACTIONS ON SOFTWARE ENGINEERING, VOL. 50, NO. 6, JUNE 2024
+Fig. 9. Callee’s speciﬁcation extraction.
+TABLE I
+RESULTS OF NATIVE FLOWBENCH BENCHMARKS . FD, JS, JC, FD -CSS
+DENOTES THE RESULT OF FLOWDROID ,J N -SAF, J UCIFY
+AND FLOWDROID- CSS
+NativeFlowBench FD JS JC FD-CSS
+icc_javatonative ×/check × ×
+icc_nativetojava ×/check × /check
+native_complexdata ×/check × /check
+native_complexdata_stringop × ∗ × ×
+native_dynamic_register_multiple ×/check × /check
+native_heap_modify ×/check × ×
+native_leak ×/check × /check
+native_leak_array ×/check × /check
+native_leak_dynamic_register ×/check × /check
+native_method_overloading ×× × /check
+native_multiple_interactions ×/check × /check
+native_multiple_libraries ×/check × /check
+native_noleak /check× /check /check
+native_noleak_array /check ∗ /check /check
+native_nosource ×× × ×
+native_pure ×/check × ×
+native_pure_direct ×/check × ×
+native_pure_direct_customized ×/check × ×
+native_set_ﬁeld_from_arg ×/check /check /check
+native_set_ﬁeld_from_arg_ﬁeld ×/check × /check
+native_set_ﬁeld_from_native ×/check × ×
+native_source ×/check /check ×
+native_source_clean ∗× × /check
+Precsion 8.7% 73.9% 17.4% 60.9%
+/check:T r u eP o s i t i v e ; ∗: False Positive; ×: False Negative.
+enhance the capab ilities of a single-l anguage static analyzer
+Flowdroid for cross-language data-ﬂow analysis.
+Table Ipresents the results of four different tools on Native-
+FlowBench , namely FlowDroid (abbreviated as FD), JN-SAF
+(JS), Jucify (JC), and FlowDroid-CSS (FD-CSS).
+FlowDroid, primarily focused on analyzing Java and An-
+droid applications, encountered challenges when handling na-
+tive calls. It did not process these native calls if no manualconﬁguration was provided for their source-sink paths, often
+leading to unsound modeling, as demonstrated by its result
+(8.7% precision) in Table I.
+FlowDroid-CSS, a hybrid approach that uses FlowDroid
+with CSS summarization of C/C++ code, showed signiﬁcantimprovement over FlowDroid. By leveraging CSS toprovide C/C++ value-ﬂow information, FlowDroid-CSS
+signiﬁcantly enhances FlowDroi d’s capability to handle JNI
+programs, achieving 60.9% precision.
+JN-SAF performs relatively well (73.9% precision)
+compared to some other tools analyzed given that the
+benchmark was created by the authors of JN-SAF themselves.For cases where entry points not located in native code, the
+differing performances of FlowDroid-CSS and JN-SAF on
+certain benchmarks, including native_method_overloading ,
+native_noleak ,native_noleak_array ,native_source_clean ,
+and native_complexdata_stringop , primarily depend on
+the differences in the data ﬂow analysis algorithms of thetwo tools. For instance, JN-SAF had a false positive on
+native_noleak_array because it cannot distinguish different
+indexes of a Java array. Another false positive occurred fornative_complexdata_stringop due to its imprecise string
+analysis and overapproximated the contents of the string. In
+contrast, FlowDroid-CSS did not analyze the content of string
+variables, resulting in false negatives.
+The biggest challenge that FlowDroid-CSS faced is sce-
+narios where the entry points and sources are located in
+native code. This limitation arises from the requirement of
+caller information provided by the Java side for further value-ﬂow analysis. Without calling context informa tion, subsequent
+native code value-ﬂow analysis cannot be completed. As a
+result, FlowDroid- CSS encountered difﬁculties in handling cer-
+tain cases, including icc_javatonative ,native_heap_modify ,na-
+tive_pure ,native_pure_direct ,native_pure_direct_customized ,
+native_set_ﬁeld_from_native , and native_source . These scenar-
+ios involve native calls initiated by the C/C++ side, making
+the caller information unavailable for the Java-based analysis,
+leading to failure in generating correct speciﬁcations.
+Jucify, another tool capable of handling Android cross-
+language value-ﬂow analysis, exhibited limitations (17.4%
+precision), particularly in scenarios involving purely native
+functions or native leaks. This constraint is due to Jucify’s
+original design, which did not e xplicitly cater to such scenarios,
+where native functions are prevalent in many JNI programs.
+Note that the current version of JN-SAF is outdated, as it can
+only analyze NDKs compiled in speciﬁc versions. However, the
+Authorized licensed use limited to: SASTRA. Downloaded on January 21,2026 at 11:33:26 UTC from IEEE Xplore.  Restrictions apply. 
+
+KAN et al.: CROSS-LANGUAGE TAINT ANALYSIS: GENERATING CALLER-SENSITIVE NATIVE CODE SPECIFICATION FOR JA V A 1527
+TABLE II
+RESULTS (R) AND TIME(S)( T ) OFJAVANATIVE BENCH BENCHMARKS
+JavaNativeBench Tai-e WALA Flowdroid JN-SAF
+NameCIS CSS CIS CSS CIS CSS
+Result Time Result Time Result Time Result Time Result Time Result Time Result Time
+Java2Java /check 4.09 /check 4.01 /check 2.98 /check 3.04 /check 6.94 /check 6.12 × 1.12
+Java2Native /check 3.98 /check 4.04 /check 3.03 /check 3.12 /check 7.1 /check 6.14 × 1.09
+Java2JavaAlias /check 4.07 /check 3.88 /check 3.04 /check 3.28 /check 6.09 /check 6.28 × 1.04
+Java2JavaNoalias * 4.02 /check 5.37 * 3.11 /check 4.23 * 6.18 /check 8.24 × 1.12
+Java2NativeAlias /check 3.97 /check 4.15 /check 3.02 /check 3.24 /check 6.06 /check 6.31 × 0.99
+Java2NativeNoAlias * 4.15 /check 5.23 * 3.39 /check 4.21 * 6.37 /check 7.87 × 1.21
+Java2JavaFieldAlias × 4.23 /check 4.08 × 3.22 /check 3.31 × 6.16 /check 6.28 × 1.15
+Java2JavaFieldNoAlias × 4.16 /check 5.12 × 3.27 /check 4.52 × 6.28 /check 8.56 × 1.09
+Java2NativeFieldAlias × 4.08 /check 3.98 × 3.23 /check 3.47 × 6.29 /check 6.51 × 1.11
+Java2NativeFieldNoAlias × 4.21 /check 5.23 × 3.43 /check 4.34 × 6.5 /check 8.29 × 1.12
+/check:T r u eP o s i t i v e ; ∗: False Positive; ×: False Negative.
+authors of JN-SAF did not specify which NDK versions can be
+analyzed; the problem was also mentioned by the author as per
+the GitHub issue [30]. Therefore, the Android APKs used in
+NativeFlowBench are provided by JN-SAF.
+In summary, the CSS signiﬁcantly improves FlowDroid’s
+taint analysis, particularly for native calls in Java code. While
+limitations exist in handling speciﬁc JNI scenarios, CSS shows
+promise in enhancing the effectiveness of value-ﬂow analysisin the presence of native interactions.
+B. Results on JavaNativeBench Benchmark
+Apart from NativeFlowBench , we designed JavaNative
+Bench , speciﬁcally targeting scenarios where Java callers in-
+voke C/C++ functions with aliased and tainted arguments. Weemploy two additional Java static analysis tools, Tai-e [27] and
+WALA [21], alongside Flowdroid and JN-SAF, to analyze the
+value-ﬂow. Similar to FlowDroid, Tai-e and WALA focus solelyon the analysis of Java code in the absence of native method
+models. Additionally, we also have a experiment between CSS
+and another summary-based speciﬁcation SemanticSpec [35].
+1) CIS and CSS: To validate the effectiveness of CSS,
+we also conducted a comparative experiment using caller-
+insensitive speciﬁcations (CIS). Unlike CSS, CIS does not con-sider Java caller information and directly analyzes the C/C++
+code to extract relevant value-ﬂows. For this experiment, we
+use a conservative version of CIS that considers all alias rela-tionships among arguments in native functions. The focus was
+on determining the existence of paths from tainted arguments
+to sinks in the value-ﬂows.
+Table IIpresents the results and times for the three
+tools: Tai-e, WALA, and, Flowdroid, respectively, using CIS,CSS, and JN-SAF applied to the JavaNativeBench evalu-
+ation. Tai-e-CSS, WALA-CSS and, Flowdroid-CSS demon-
+strated promising results, successfully analyzing all test casesin the JavaNativeBench . Additionally, Tai-e-CIS, WALA-CIS
+and, Flowdroid-CIS achieved success in four cases, while in
+the remaining six test cases, there were four false negativesFig. 10. Code in Java2JavaFieldNoAlias.
+and two false positives. Tai-e-CSS/WALA-CSS/Flowdroid-
+CSS and Tai-e-CIS/WALA-CIS/Flowdroid-CIS both indicate
+that providing value-ﬂow information about native calls can bebeneﬁcial for the value-ﬂow analysis of JNI programs.
+The failures observed in CIS (Tai-e-CIS, WALA-CIS, and,
+Flowdroid-CIS) are primarily attributed to two main reasons.
+First, without access to calling context informa tion, CIS lacks
+the necessary context to determine whether certain argumentshave alias relationships. To ensure the conservativeness of the
+analysis results, it must consider all alias scenarios, such as
+in Fig. 10where obj1 and obj2 have the same type jobject
+(Line C5), which may lead to false positives ( Java2JavaNoAlias
+and Java2NativeNoAlias ). However, before conducting taint
+analysis on C/C++ code, CSS (Tai-e-CSS, WALA-CSS, and,
+Authorized licensed use limited to: SASTRA. Downloaded on January 21,2026 at 11:33:26 UTC from IEEE Xplore.  Restrictions apply. 
+
+1528 IEEE TRANSACTIONS ON SOFTWARE ENGINEERING, VOL. 50, NO. 6, JUNE 2024
+Flowdroid-CSS) already knew the alias and taint relationships
+between native call parameters. Therefore, it excludes irrelevant
+scenarios during the taint analysis, making the generated spec-iﬁcations precise and concise, which reduces the incidence of
+false positives.
+The second reason for failures is when dealing with JNI-
+provided functions, such as GetObjectClass(obj1) in Fig. 10
+(Line C6), where CIS lacks caller information to determine the
+speciﬁc class information corresponding to the object objin
+Java. This lack of class or object information hinders the gen-
+eration of effective speciﬁcations for these scenarios. The fail-
+ures observed in Java2JavaFieldAlias ,Java2JavaFieldNoAlias ,
+Java2NativeFieldAlias , and Java2NativeFieldNoAlias can also
+be attributed to these reasons. However, CSS, informed by
+the caller speciﬁcation, get the speciﬁc java object infor-
+mation represented by jobject , allowing the taint analysis
+to continue.
+The reason JN-SAF failed on all 10 test cases is that it cannot
+analyze the native code compiled with the newer NDK, and
+JN-SAF did not specify which version of the NDK used tocompile their APKs [30]. In Experiment 1, we used the pre-
+compiled APKs provided by the authors of JN-SAF, not the
+ones compiled by us because JN-SAF was unable to properlyparse the native code we compiled ourselves.
+However, a limitation of CSS is that if the same native method
+is called in different contexts from Java callers (i.e., underdifferent taint and alias arguments), the same native method
+needs to be reanalyzed and resummarized to address the differ-
+ent contexts. In contrast, for the same context, CSS can reusepre-generated callee speciﬁcations. This situation is evident
+from the runtime of Java2JavaNoalias ,Java2NativeNoAlias ,
+Java2JavaFieldNoalias andJava2NativeFieldNoalias , where,
+in these four cases, there are multiple calls to the same native
+method under different contexts.
+2) Comparison of Different Speciﬁcations: Lee et al. [35]
+also used a summary-based method for JNI analysis aimed at
+ﬁnding interaction bugs. For clarity, we refer to their summaryas SemanticSpec. SemanticSpec ﬁrst extracts semantic sum-
+maries from C code, translates them into Java, and integrates
+them for whole-program analysis.
+Table IIIcompares the performance of the static analyzer
+Tai-e using SemanticSpec and CSS on JavaNativeBench .T h e
+comparison includes taint analysis results, runtime (excludingthe time to generate SemanticSpec and CSS), and speciﬁcation
+quality. Speciﬁcation quality is evaluated based on the follow-
+ing criteria: (1) a correct speciﬁcation contains the intended
+value-ﬂows without redundancies; (2) a redundant speciﬁcation
+includes the intended value-ﬂows but also unnecessary cases;
+(3) an incorrect speciﬁcation lacks the intended value-ﬂows.
+We categorized them based on their effects on the accuracy
+of the taint analysis results and the analysis time. Correctspeciﬁcations produced accurate results with minimal analysis
+time by capturing intended value-ﬂows without redundancies.
+Redundant speciﬁcations yielded correct results but had longeranalysis times due to including unnecessary cases. Incorrect
+speciﬁcations led to erroneous taint analysis results by missing
+intended value-ﬂows.TABLE III
+COMPARISON OF QUALITY ,TAINT ANALYSIS RESULTS AND RUNTIME
+BETWEEN SEMANTIC SPEC AND CSS
+JavaNativeBench SemanticSpec CSS
+Name Quality Result Time Quality Result Time
+Java2Java O /check 2.23 O /check 2.20
+Java2Native O /check 2.21 O /check 2.19
+Java2JavaAlias O /check 2.19 O /check 2.20
+Java2JavaNoalias O /check 2.20 O /check 2.22
+Java2NativeAlias O /check 2.22 O /check 2.22
+Java2NativeNoAlias O /check 2.23 O /check 2.21
+Java2JavaFieldAlias R,F × 2.39 O /check 2.21
+Java2JavaFieldNoAlias R,F × 2.44 O /check 2.20
+Java2NativeFieldAlias O /check 2.23 O /check 2.22
+Java2NativeFieldNoAlias O /check 2.21 O /check 2.21
+O: Correct speciﬁcation; R: Redundant speciﬁcation; F: Incorrect speciﬁca-
+tion;/check:T r u eP o s i t i v e ; ×: False Negative.
+Like CIS, SemanticSpec extracts C code semantics with-
+out caller context and translates it into Java for analysis,potentially retaining redundant information. For example, in
+Java2JavaFieldNoAlias of Fig. 10, SemanticSpec is conserva-
+tive and hence does not distinguish between tainted obj1 and
+untainted obj2, leading to speciﬁcations that include unnec-
+essary semantics about obj2. This lack of caller context can
+result in redundant speciﬁcations and slightly longer analysistimes compared to CSS, as seen in Java2JavaFieldAlias and
+Java2JavaFieldNoAlias of Table III. Additionally, Semantic-
+Spec generates summaries for the target guest language andstruggles with some complex C features and functions. For in-
+stance, in the function ﬁndSubstring() of Fig. 10, it imprecisely
+models the return value as a new, unrelated string, leading to
+undetected taint ﬂows in cases like Java2JavaFieldAlias and
+Java2JavaFieldNoAlias . CSS generates concise caller-sensitive
+speciﬁcations without unnecessary cases by leveraging the taint
+and alias information of parameters provided by the caller. The
+experimental results demonstrate that CSS detects all taintedvalue ﬂows in our benchmarks.
+The results of the above experiments highlight the signif-
+icance of incorporating CSS in JNI analysis. By leveragingcaller speciﬁcation information, CSS can effectively track alias
+relationships and handle JNI functions, thereby improving the
+precision and accuracy of value-ﬂow analysis for JNI programs.
+By incorporating CSS into existing Java static analyzers (e.g.,
+FlowDroid, Tai-e and, WALA), the existing established static
+tools and their algorithms can be leveraged for cross-languageanalysis. This integration approach enables the static analyzers
+to take advantage of their existing value-ﬂow analysis tech-
+niques in the Java domain and supplement them with the value-ﬂow information from the native (C/C++) world, effectively
+bridging the gap between the two languages.
+C. Results on Real-World JNI Programs
+In addition to conducting experiments with NativeFlow-
+Bench andJavaNativeBench , we further tested real JNI pro-
+grams to validate the accuracy of CSS in extracting value-ﬂow
+information from native code. For this evaluation, we selected
+Authorized licensed use limited to: SASTRA. Downloaded on January 21,2026 at 11:33:26 UTC from IEEE Xplore.  Restrictions apply. 
+
+KAN et al.: CROSS-LANGUAGE TAINT ANALYSIS: GENERATING CALLER-SENSITIVE NATIVE CODE SPECIFICATION FOR JA V A 1529
+TABLE IV
+VALUE- FLOW ANALYSIS RESULTS OF THREE STATIC ANALYZERS JN-SAF, J UCIFY AND ,FLOWDROID- CSS ONTENANDROID JNI A PPLICATIONS .THE
+METRICS INCLUDE THE TOTAL NUMBER OF LINES OF CODE IN THOUSANDS (LOC),THE PERCENTAGE OF JAVA CODE (JAVA),THE PERCENTAGE
+OFC/C++ C ODE (C/C++), THE NUMBER OF TRUE POSITIVE RESULTS (RECALL )OUT OF THE TOTAL TRUE POSITIVE RESULTS (TOTAL )IN
+EACH APPLICATION ,AND THE PRECISION OF THE TOOLS (R/T, R ECALL-TO- TOTAL ). T HETABLE ALSOREPORTS THE TIMETAKEN IN JAVA
+AND C/C++ S EPARATELY IN SECONDS (TIME)FOR EACH TOOL
+APP Loc(K) Java(%) C/C++(%) TotalJN-SAF JuCify FlowDroid-CSS
+Recall R/T(%)Time(s)
+Recall R/T(%)Time(s)
+Recall R/T(%)Times
+Java C/C++ java C/C++ Java C/C++
+android-aes-jni 1.3 12.6 86.8 1 0 0 5.7 - 0 0 1.0 194.4 1 100 3.7 0.2
+LoggingApp 1.4 36.2 37.3 4 0 0 4.4 - 0 0 4.0 372.21 4 100 3.1 0.4
+samba-documents-provider 11 81.2 16.0 1 0 0 14.3 - 1 100 21.0 37.0 1 100 10.9 2.3
+base64encode 12 27.1 31.6 2 0 0 14.5 1.3 0 0 2.0 304.4 0 0 8 1.2
+AndroidUn7zip 16 4.9 94.8 2 0 0 20.7 - 0 0 8.0 367.9 2 100 20.7 5.6
+V oiceChange 26 60.5 23.5 6 0 0 23.8 - 0 0 25.0 444.8 6 100 23.9 6.4
+FairEmail 63 55.4 38.5 1 0 0 69.2 - 1 100 22.0 492.7 1 100 28.9 10.2
+Log4a 85 38.5 32.3 1 0 0 52.8 - 0 0 32.0 143.3 1 100 41.4 15.4
+tracker-control-android 349 23.7 23.7 1 0 0 203.5 - 0 0 21.0 300.4 1 100 40.6 16.7
+oboe 160 35.1 61.1 1 0 0 32 - 0 0 12.0 992.5 1 100 55 20.3
+Avg 72.5 37.5 44.6 2 0 0 53.9 0.13 0.2 20 17.9 364.9 1.8 90 23.6 7.9
+ten JNI-related Android projects from GitHub for our analysis
+using three tools: JN-SAF, JuCify and, FlowDroid-CSS.
+1) Implementation: We selected 10 repositories from around
+50 GitHub candidates identiﬁed with “JNI” and “NDK”keywords, focusing on three criteria: scale, diversity, and
+path length. Repositories were classiﬁed by size as small
+(1-15 KLoC), medium (15-100 KLoC), or large (over 100KLoC), with our choices including 4 small, 4 medium, and 2
+large. For diversity, we assigned one repository each to cate-
+gories like “Security and Encryption”, “Logging”, and “Email”and selected 3 for “File/Data Management” and 2 each for
+“Audio/Image Processing” and “Privacy/Control”. Path lengths
+were categorized from short (1-3 hops), medium(4-8 hops) tolong (9+ hops), with selections of 4 short, 4 medium, and 2
+long paths.
+For the selection of sources, we primarily chose functions
+that involve sensitive data, such as getDeviceId() . As for sinks,
+we selected functions that could potentially leak sensitive data,such as __android_log_print() , which writes data to ﬁles. We
+limited the sources and sinks to two scenarios: (1) Sources
+in Java code, and sinks in native code; (2) Sources in Javacode, and sinks in Java code. In the second scenario, the data
+generated by the source method in Java code ﬂows into the
+native code and then returns to the Java world. The reason wedid not consider the other two scenarios with the sources in
+native code, namely (1) Sources in native code, the sinks in
+Java code; (2) Sources in native code, the sinks in native code,is because before processing the value-ﬂow in native code, the
+Java side needs to provide the caller speciﬁcations. In other
+words, Java is the host language, and native code is the guestlanguage, so the Java side needs to serve as the starting point
+for source generation in value-ﬂow analysis.
+Before the experiments, we manually inspected the code of
+these Android projects to determine value-ﬂow paths between
+sources and sinks. With these value-ﬂow paths as ground truth,we can more clearly compare the performance of the JN-SAF,
+JuCify and FlowDroid-CSS. Table IVsummarizes the value-
+ﬂow analysis results of ten projects. The project characteristicsinclude the name of the application (APP), the total number
+of lines of code in thousands (Loc), the percentage of code
+written in Java and C/C++ l anguages, and the total number
+of value-ﬂow paths in each application (Total). The table alsoprovides information on the performance of JN-SAF, JuCify
+and FlowDroid-CSS. For each tool, metrics such as “Recall”,
+Recall-to-Total (“R/T”) ratio, and execution “Time” (in sec-onds) are presented. “Recall” measures the effectiveness of
+the tool in identifying the correct value-ﬂow paths, while The
+“R/T” ratio indicates the precision of the tool, and the “Time”shows the speed of the tool in processing Java and C/C++ code
+separately in the application.
+2) Performance of JN-SAF , JuCify and FlowDroid-CSS:
+From the experimental results, it can be seen that value-ﬂow
+analysis with CSS can correctly detect the source-sink paths
+in nine out of the ten projects, while JuCify succeeded in only
+two out of the ten projects. But JN-SAF failed for all projects.
+The failure of JN-SAF is attributed to its latest version beingoutdated in terms of analyzing native code. This prevents it
+from correctly locating or analyzing the.so ﬁles and conducting
+the analysis (The analysis time for C/C++ of JN-SAF in TableIVis “-”). Different NDK versions may employ various opti-
+mizations and compilation techniques, which can signiﬁcantly
+impact the ﬁnal results. The applications used in Experiment3 were compiled by ourselves, and the projects used in Ex-
+periment 1 were compiled by the authors of JN-SAF. More-
+over, JN-SAF did not specify the versions of NDK that can beanalyzed [30].
+The main reason for Jucify’s failure is that the value-ﬂow
+analysis in C/C++ code involves pure native functions. Thecurrent JuCify can only reconstruct native calls about Java-C
+interoperation parts but does not consider pure native functions,
+meaning it is unable to handle native functions and native leaks.
+Hence, the scope of JuCify’s value-ﬂow analysis is limited,
+as it cannot identify value-ﬂow paths where sensitive informa-tion is leaked through pure C/C++ functions, which is a com-
+mon scenario in real-world data b reaches. Additionally, JuCify
+uses Angr for symbolic execution to analyze C/C++ code, but
+Authorized licensed use limited to: SASTRA. Downloaded on January 21,2026 at 11:33:26 UTC from IEEE Xplore.  Restrictions apply. 
+
+1530 IEEE TRANSACTIONS ON SOFTWARE ENGINEERING, VOL. 50, NO. 6, JUNE 2024
+Fig. 11. base64encode example.
+symbolic execution faces the issue of path explosion. The
+results from Table IVindicate that the time JuCify takes to
+analyze native code using Angr is at nearly 46 times that ofFlowDroid-CSS. This is even when JuCify only focuses on JNI-
+provided functions and but not the pure C/C++ code. If all logic
+within the native code were considered, the analysis time for thenative code might continue to increase. On the other hand, Ju-
+Cify cannot accurately reconstruct native code behavior because
+it uses heuristics to handle native code behavior, rather thantracking value-ﬂow based on the native source code, causing
+a loss of precision.
+As for FlowDroid-CSS, since we use native source code to
+conduct value-ﬂow analysis, it does not miss the value-ﬂow
+information of native code like JuCify does. By employing
+SVFG for sparse value-ﬂow analysis and constructing the def-use chain of variables, it also avoids the path explosion problem
+encountered when using symbolic execution to analyze native
+code in Jucify. However, CSS still failed to detect one value-
+ﬂow path in the project base64encode .
+In project base64encode , a java-to-java value-ﬂow path needs
+to be detected. The source data str, originating from the
+Java side, passes through the C function Java_base64encode()
+(Fig. 11). Once encoded, strreturns to the Java side as a re-
+turn value. However, the base64encode() function located at
+Line C6 performs mathematical and encoding operations on
+thestrvariable. These operations represent an implicit value-
+ﬂow originating from the argument and reaching its return
+value within base64encode() , while SVFG’s capabilities are
+limited to constructing explicit value-ﬂows for the string vari-ables (e.g., str). Therefore, the value-ﬂow path is disconnected
+at the base64encode() function (red curved arrow), making
+it impossible to generate a complete java-to-java value-ﬂowpath. Tracking implicit ﬂows is a semantic problem [36] and
+the common approach is to manually write a speciﬁcation for
+implicit ﬂows to deﬁne the value-ﬂows. For example, we can
+conﬁgure the side-effect of base64encode() as a store operation
+of*str2 = strs . Then CSS can accurately identify the value-ﬂow
+path in this project. However, in the experiment, we did not
+summarize the side-effects of the functions involved between
+native sources and sinks for the sake of fairness in comparison.
+In summary, value-ﬂow analysis with CSS outperforms Ju-
+Cify in terms of successfully detecting paths with a higher
+success rate and a lower average analysis time.V. L
+IMITATIONS
+Although the CSS in the experiments improves the accuracy
+of data propagation tracking in JNI programs by considering
+cross-l anguage context from Java calle rs. There are still limita-
+tions in our approach. One limitation is as shown by the failedproject base64encode in Experiment 3. Although there is an
+implicit value-ﬂow path from the parameter to the return value,
+this path was not discovered during the experiment due to theinvolvement of numerous string operations and mathematical
+computations. While we can summarize the side effects of these
+functions containing implicit value-ﬂow paths, through manualsummarization and advanced string analysis [37].
+The second limitation lies in the resummarization of callee
+speciﬁcations when cro ss-language context changes. Because
+CSS supports the precise summarization of the behavior of
+native functions under a cross-language context. If developers
+update the caller code, which may affect or change the cross-language context, we need to re-summarize the called native
+functions. This is necessary to generate a new CSS based on the
+updated caller speciﬁcation. Subsequently, the newly generatedCSS must be incorporated into the native function speciﬁcations
+library. The good side is that our summarization procedure is
+incremental in nature. This means that our approach involves
+augmenting the existing CSS with additional information, with-
+out the removal of any pre-existing summarization within theCSS. As a result, our approach f acilitates incremental summa-
+rization, allowing for gradual enhancements in situations where
+the caller code, such as Java code, undergoes changes.
+In Android app development, JNI calls are typically initiated
+from the Java side, enabling methods in Java code to invoke
+functions in native code through JNI for various interactions.However, in certain cases, particularly when optimizing perfor-
+mance or implementing low-lev el functionality, JNI calls can
+also originate from the C/C++ native code side to invoke Javamethods. Value-ﬂow analysis is intractable when the entry point
+and source are in native code without information from the
+Java-side caller method, as shown in Experiment 1. In suchcases, information from the Java-side caller method is necessary
+for generating caller-sensitive speciﬁcations and conducting ac-
+curate value-ﬂow analysis. Without callers’ information, it is
+difﬁcult to identify the correct value-ﬂow paths in the program
+and generate precise speciﬁcations. The absence of caller infor-mation can lead to incomplete or inaccurate results in the value-
+ﬂow analysis, making it difﬁcult to detect potential security
+vulnerabilities or performance iss ues. Future work will aim to
+overcome these limitations to improve the accuracy of value-
+ﬂow analysis for JNI programs.
+VI. R
+ELATED WORK
+Being a widely adopted programming language, Java has
+attracted considerable scholarly interest due to its distinctive
+features, incl uding its capability for cro ss-language interaction.
+Tan et al. [38] carried out an empirical security study on JNI
+bugs in JDK’s native code, providing remedies and insights
+into these bugs. Li and Tan [39],[40] developed approaches
+to identify bugs in situations within JNI programs. Kondoh and
+Authorized licensed use limited to: SASTRA. Downloaded on January 21,2026 at 11:33:26 UTC from IEEE Xplore.  Restrictions apply. 
+
+KAN et al.: CROSS-LANGUAGE TAINT ANALYSIS: GENERATING CALLER-SENSITIVE NATIVE CODE SPECIFICATION FOR JA V A 1531
+Onodera [41] concentrated on four types of JNI-speciﬁc errors
+that native compilers do not capture. Shi et al. [24] utilized
+speciﬁcations to summarize information ﬂow in Android nativelibraries to support taint analysis in Android apps. However,
+these studies primarily focus on native code and do not consider
+the interaction at the boundary between Java and native code.
+Tan et al. [15] extend Java Virtual Machine Language
+(JVML) language for C code to assist static analysis for JNI
+programs. JN-SAF [28] proposed by Wei et al. ﬁrst constructs
+a precise topologically sorted call graph for JNI programs.
+This framework alternates between Java and C/C++ static an-
+alyzers, ensuring accurate value-ﬂow tracking throughout theapplication. JN-SAF’s scal ability can be constrained by path
+explosion problems arising from Angr’s symbolic execution.
+Furthermore, it might yield inconsistent outcomes when han-
+dling binary codes with different optimization levels [30].
+Samhi et al. [42] aimed at unifying bytecode and native code to
+facilitate comprehensive static anal ysis of Androi d apps. They
+introduced JuCify as a signiﬁcant step towards this goal, which
+generates a native call graph that is merged with the bytecodecall graph using links obtained through symbolic execution.
+However, a key limitation of JuCify it that it is hard to recon-
+struct native function behavior with high precision, impactingthe effectiveness of the analysis in many cross-language context
+scenarios. Lee et al. [35] also used a summary-based method
+for JNI analysis, where the approach ﬁrst extracts semanticsummaries from C code and then integrates them with Java code
+for a whole-program analysis. Our work differs from theirs in
+that CSS is caller-sensitive, acquiring information from the Javacallers to yield a compact and precise summarization. Hence our
+approach can be seen as a precision-driven enhancement on top
+of their methods if all source code is available.
+Aside from cross-language static analysis of JNI programs,
+there is research focusing on static analysis involving otherlanguages. Lee et al. [42] introduced HybriDroid for executing
+static analysis between Java and JavaScript. Monat et al. [16]
+and Li et al. [8]developed static analyzers for identifying run-
+time errors and reference count adjustments in Python programs
+using C extensions. Furr et al. [43],[44],[45] performed type
+safety checking targets OCaml’s FFI to C and JNI. Li et al.[9]compiled Rust and C into LLVM IR and employed abstract
+interpretation to detect cross-l anguage memory management
+issues in Rust.
+VII. C
+ONCLUSION
+JNI programming makes cro ss-language software develop-
+ment more ﬂexible and efﬁcient. However, it is challenging
+to develop static analysis that can accurately analyze cross-
+language programs, such as JNIs for Java and C/C++ dueto complicated semantics for language interaction. We pro-
+pose a new approach to speciﬁcation extraction known as
+caller-sensitive speciﬁcation. Compared to using conservativespeciﬁcations, this approach takes the cross-language calling
+context of native C/C++ functions into account to generate more
+accurate and compact speciﬁcations (side-effects) of the nativefunctions being called from Java. By focusing on the side-
+effects that are sensitive to th e cross-language ca lling context,
+the CSS approach can reduce the number of unnecessary speci-ﬁcations. In addition, the CSS can be easily integrated with Java
+single-language static analysis tool s, enabling c ross-l anguage
+analysis with no or light code modiﬁcations. The results ofthe experiment demonstrate that CSS is capable of precisely
+tracking the value-ﬂows in JNI programs over several recent
+tools. Considering the challenges in developing an effectivestatic analyzer for JNI programs, the CSS approach presented in
+this paper offers valuable insights for enhancing static analysis
+tools in JNI contexts.
+A
+CKNOWLEDGMENT
+The authors thank the anonymous reviewers for their feed-
+back on earlier drafts of this paper.
+REFERENCES
+[1] S. Liang, The Java Native Interface: Programmer’s Guide and Speciﬁ-
+cation . Reading, MA, USA: Addison-Wesley, 1999.
+[2] S. Mergendahl, N. Burow, and H. Okhravi, “Cross-language attacks,” in
+Proc. Netw. Distrib. Syst. Secur. Symp. (NDSS) , vol. 22, 2022, pp. 1–17.
+[3] C. Li et al., “Cross-language a ndroid permission speciﬁcation,” in Proc.
+30th ACM Joint Eur. Softw. Eng. Conf. Symp. Found. Softw. Eng., 2022,
+pp. 772–783.
+[4] L. Chaoran, “Vulnerability detectio n in android,” Ph.D. dissertation,
+Swinburne Univ. Technol., Melbourne, VIC, Australia, 2023.
+[5] Y . He et al., “A systematic study of android non-SDK (hidden) service
+API security,” IEEE Trans. Dependable Secure Comput. , vol. 20, no. 2,
+pp. 1609–1623, Mar./Apr. 2023.
+[6] A.-D. Schmidt et al., “Smartphone malware evolution revisited: Android
+next target?” in Proc. 4th Int. Conf. Malicious Unwanted Softw. (MAL-
+WARE) , Piscataway, NJ, USA: IEEE Press, 2009, pp. 1–7.
+[7] S. Kumar and S. K. Shukla, “The state of android security,” Cyber Secu-
+rity in India: Education ,Research and Training , pp. 17–22, Singapore:
+Springer, 2020.
+[8] S. Li and G. Tan, “Finding refe rence-counting errors in Python/C
+programs with afﬁne analysis,” in Proc. Object-Oriented Program. 28th
+Eur. Conf. (ECOOP) , Uppsala, Sweden, vol. 8586, R. E. Jones, Ed.,
+Berlin, Heidelberg: Springer-Verlag, 2014, pp. 80–104, doi: https://doi.
+org/10.1007/978-3-662-44202-9_4 .
+[9] Z. Li, J. Wang, M. Sun, and J. C. S. Lui, “Detecting cross-language
+memory management issues in rust,” in Proc. Comput. Secur. 27th
+Eur. Symp. Res. Comput. Secur. (ESORICS) , Copenhagen, Denmark,
+vol. 13556, V . Atluri, R. D. Pietro, C. D. Jensen, and W. Meng,
+Eds., Cham, Switzerland: Springer-Verlag, 2022, pp. 680–700, doi:10.1007/978-3-031-17143-7_33 .
+[10] K. Tam, S. J. Khan, A. Fattori , and L. Cavallaro, “CopperDroid:
+Automatic reconstruction of android malware behaviors,” in Proc. Netw.
+Distrib. Syst. Secur. Symp. (NDSS) , 2015, pp. 1–15.
+[11] Z. Zhong, J. Liu, D. Wu, P. Di, Y . Sui, and A. X. Liu, “Field-based static
+taint analysis for industrial microservices,” in Proc. 44th Int. Conf. Softw.
+Eng., Softw. Eng. Pract. , 2022, pp. 149–150.
+[12] Y . Sui and J. Xue, “SVF: Interprocedural static value-ﬂow analysis in
+LLVM,” in Proc. 25th Int. Conf. Compiler Construction , Barcelona,
+Spain, A. Zaks and M. V . Hermenegildo, Eds., New York, NY: ACM,
+2016, pp. 265–266, doi: 10.1145/2892208.2892235 .
+[13] S. Arzt et al., “FlowDroid: Precise context, ﬂow, ﬁeld, object-sensitive
+and lifecycle-aware taint analysis for android apps,” in Proc. ACM
+SIGPLAN Conf. Program. Lang. Des. Implementation (PLDI ’14) ,
+Edinburgh, United Kingdom, M. F. P. O ’Boyle and K. Pingali, Eds., New
+York, NY: ACM, 2014, pp. 259–269, doi: 10.1145/2594291.2594299 .
+[14] A. Antoniadis, N. Filippakis, P. Krishnan, R. Ramesh, N. Allen, and
+Y . Smaragdakis, “Static analysis of J ava enterprise applications: Frame-
+works and caches, the elephants in the room,” in Proc. 41st ACM SIG-
+PLAN Conf. Program. Lang. Des. Implementation (PLDI) ,N e wY o r k ,
+NY , USA: ACM, 2020, pp. 794–807, doi: 10.1145/3385412.3386026 .
+[15] G. Tan and G. Morrisett, “Ilea: Inter-language analysis across Java
+and C,” in Proc. 22nd Annu. ACM SIGPLAN Conf. Object-Oriented
+Authorized licensed use limited to: SASTRA. Downloaded on January 21,2026 at 11:33:26 UTC from IEEE Xplore.  Restrictions apply. 
+
+1532 IEEE TRANSACTIONS ON SOFTWARE ENGINEERING, VOL. 50, NO. 6, JUNE 2024
+Program., Syst., Lang., Appl. (OOPSLA) , Montreal, QC, Canada, R. P.
+Gabriel, D. F. Bacon, C. V . Lopes, and G. L. S. Jr., Eds., New York,
+NY: ACM, 2007, pp. 39–56, doi: 10.1145/1297027.1297031 .
+[16] R. Monat, A. Ouadjaout, and A. Miné, “A multilanguage static analysis
+of Python programs with native C extensions,” in Proc. Static Anal.
+28th Int. Symp. (SAS) , Chicago, IL, USA, vol. 12913, C. Dragoi,
+S. Mukherjee, and K. S. Namjoshi, Eds., Springer-Verlag, 2021,pp. 323–345, doi: 10.1007/978-3-030-88806-0_16 .
+[17] J. Samhi et al., “JuCify: A step towards android code uniﬁcation for
+enhanced static analysis,” in Proc. 44th IEEE/ACM 44th Int. Conf.
+Softw. Eng., (ICSE) , Pittsburgh, PA, USA, New York, NY: ACM, 2022,
+pp. 1232–1244, doi: 10.1145/3510003.3512766 .
+[18] “JLang: An LLVM backend for the polyglot compiler.” GitHub. Ac-
+cessed: Oct. 23, 2023. [Online]. Available: https://polyglot-compiler.
+github.io/JLang
+[19] S. Buro, R. L. Crole, and I. Mas troeni, “On multi-language abstrac-
+tion - towards a static analysis of multi-language programs,” in
+Proc. Static Anal. 27th Int. Symp. (SAS), Virtual Event, vol. 12389,
+D. Pichardie and M. Sighireanu, Eds., Springer-Verlag, 2020, pp. 310–332, doi: 10.1007/978-3-030-65474-0_14 .
+[20] “Facebook,” Infer. [Online]. Accessed: Oct. 23, 2023. Available: https://
+fbinfer.com
+[21] Wala. Accessed: Oct. 23, 2023. [Online]. Available: https://github.com/
+wala/WALA
+[22] P. Avgustinov, O. De Moor, M. P. Jones, and M. Schäfer, “QL: Object-
+oriented queries on relational data,” in Proc. 30th Eur. Conf. Object
+Oriented Program. (ECOOP) , Dagstuhl, Germany: Schloss Dagstuhl-
+Leibniz-Zentrum fuer Informatik, 2016, pp. 21–225.
+[23] H. Zhu, T. Dillig, and I. Dillig, “Automated inference of library
+speciﬁcations for source-sink property veriﬁcation,” in Proc. Program.
+Lang. Syst. 11th Asian Symp. (APLAS) , Melbourne, VIC, Australia, vol.
+8301, C. Shan, Ed., Cham, Switzerla nd: Springer-Verlag, 2013, pp. 290–
+306, doi: 10.1007/978-3-319-03542-0_21 .
+[24] C. Shi, C. C.-C. Cheng, and Y . Guan, “LibDroid: Summarizing infor-
+mation ﬂow of android native lib raries via static analysis,” Forensic Sci.
+Int., Digit. Investigation , vol. 42, 2022, Art. no. 301405.
+[25] F. Wei, Y . Li, S. Roy, X. Ou, and W. Zhou, “Deep ground truth analysis
+of current android malware,” in Proc. Detection Intrusions Malware,
+Vulnerability Assessment 14th Int. Conf. (DIMVA) , Bonn, Germany,
+vol. 10327, M. Polychronakis and M. Meier, Eds., Springer-Verlag,
+2017, pp. 252–276, doi: 10.1007/978-3-319-60876-1_12 .
+[26] M. I. Gordon, D. Kim, J. H. Perkins, L. Gilham, N. Nguyen,
+and M. C. Rinard, “Information ﬂow analysis of android ap-
+plications in DroidSafe,” in Proc. 22nd Annu. Netw. Distrib.
+Syst. Secur. Symp. (NDSS) , San Diego, California, USA, Re-
+ston, V A, USA: The Internet Society, 2015. Accessed: Oct. 23,2023. [Online]. Available: https://www.ndss-symposium.org/ndss2015/
+information-ﬂow-analysis-a ndroid-applications-droidsafe
+[27] T. Tan and Y . Li, “Tai-e: A static analysis framework for Java by
+harnessing the best designs of classics,” 2022, arXiv:2208.00337 .
+[28] F. Wei, X. Lin, X. Ou, T. Chen, and X. Zhang, “JN-SAF: Precise and
+efﬁcient NDK/JNI-aware inter-langua ge static analysis framework for
+security vetting of android applications with native code,” in Proc. ACM
+SIGSAC Conf. Comput. Commun. Secur., Toronto, ON, Canada, D. Lie,
+M. Mannan, M. Backes, and X. Wang, Eds., New York, NY: ACM,
+2018, pp. 1137–1150, doi: 10.1145/3243734.3243835 .
+[29] Y . Shoshitaishvili et al., “SOK: (State of) the art of war: Offensive
+techniques in binary analysis,” in Proc. IEEE Symp. Secur. Privacy (SP) ,
+2016, pp. 138–157.
+[30] arguslab, “Nativeﬂowbench github issue,” GitHub. Accessed:
+Oct. 23, 2023. [Online]. Available: https://github.com/arguslab/
+NativeFlowBench/issues/1
+[31] Y . Sui, D. Ye, and J. Xue, “D etecting memory leaks statically with full-
+sparse value-ﬂo w analysis,” IEEE Trans. Softw. Eng. , vol. 40, no. 2,
+pp. 107–122, 2014, doi: 10.1109/TSE.2014.2302311 .
+[32] N. D. Jones and S. S. Muchnick , “Flow analysis and optimization of
+LISP-like structures,” in Proc. 6th ACM SIGACT-SIGPLAN Symp. Princ.
+Program. Lang. , 1979, pp. 244–256.
+[33] Y . Sui, D. Ye, and J. Xue, “S tatic memory leak detection using full-
+sparse value-ﬂo w analysis,” in Proc. Int. Symp. Softw. Testing Anal.
+(ISSTA) , Minneapolis, MN, USA, New York, NY: ACM, 2012, pp. 254–
+264, doi: 10.1145/2338965.2336784 .
+[34] F. Chow, S. Chan, S.-M. Liu, R. Lo, and M. Streich, “Effective
+representation of aliases and indirect memory operations in SSA form,”inProc. Int. Conf. Compiler Construction , Berlin, Heidelberg: Springer-
+Verlag, 1996, pp. 253–267.
+[35] S. Lee, H. Lee, and S. Ryu, “Bro adening horizons of multilingual static
+analysis: Semantic summary extr action from C code for JNI program
+analysis,” in Proc. 35th IEEE/ACM Int. Conf. Automated Softw. Eng.,
+(ASE) , Melbourne, Australia, Piscataway, NJ, USA: IEEE Press, 2020,
+pp. 127–137, doi: 10.1145/3324884.3416558 .
+[36] D. King, B. Hicks, M. Hicks, and T . Jaeger, “Implicit ﬂows: Can’t live
+with ’Em, can’t live without ’Em,” in Proc. Inf. Syst. Secur., 4th Int. Conf.
+(ICISS) , Hyderabad, India, vol. 5352, R. Sekar and A. K. Pujari, Eds.,
+Springer-Verlag, 2008, pp. 56–70, doi: 10.1007/978-3-540-89862-7_4 .
+[37] G. Costantini, P. Ferrara, and A. Cortesi, “Static analysis of string
+values,” in Proc. Formal Methods Softw. Eng., 13th Int. Conf. For-
+mal Eng. Methods (ICFEM) , Durham, U.K. Springer-Verlag, 2011,
+pp. 505–521.
+[38] G. Tan and J. Croft, “An empirical security study of the native code
+in the JDK,” in Proc. 17th USENIX Secur. Symp. , San Jose, CA, USA,
+P. C. van Oorschot, Ed., San Jose, CA, USA: USENIX Association,
+2008, pp. 365–378. [Online]. Available: http://www.usenix.org/events/
+sec08/tech/full_pape rs/tan_g/tan_g.pdf
+[39] S. Li and G. Tan, “Exception analy sis in the Java native interface,” Sci.
+Comput. Program. , vol. 89, no. PART C, pp. 273–297, Sep. 2014, doi:
+10.1016/j.scico .2014.01.018 .
+[40] S. Li and G. Tan, “JET: Exceptio n checking in the Java native in-
+terface,” in Proc. 26th Annu. ACM SIGPLAN Conf. Object Oriented
+Program., Syst., Lang., Appl. (OOPSLA) Portland, OR, USA, C. V .
+Lopes and K. Fisher, Eds., New York, NY: ACM, 2011, pp. 345–358,doi: 10.1145/2048066.2048095 .
+[41] G. Kondoh and T. Onodera, “Finding bugs in Java native interface
+programs,” in Proc. ACM/SIGSOFT Int. Symp. Softw. Testing Anal.
+(ISSTA) , Seattle, WA, USA, B. G. Ryder and A. Zeller, Eds., New York,
+NY: ACM, 2008, pp. 109–118, doi: 10.1145/1390630.1390645 .
+[42] S. Lee, J. Dolby, and S. Ryu, “HybriDroid: Static analysis frame-
+work for android hybrid applications,” in Proc. 31st IEEE/ACM Int.
+Conf. Automated Softw. Eng. (ASE)
+, Singapore, D. Lo, S. Apel, and
+S. Khurshid, Eds., New York, NY: ACM, 2016, pp. 250–261, doi:
+10.1145/2970276.2970368 .
+[43] M. Furr and J. S. Foster, “Checkin g type safety of foreign function calls,”
+inProc. ACM SIGPLAN Conf. Program. Lang. Des. Implementation ,
+Chicago, IL, USA, V . Sarkar and M. W. Hall, Eds., New York, NY:
+ACM, 2005, pp. 62–72, doi: 10.1145/1065010.1065019 .
+[44] M. Furr and J. S. Foster, “Polymorphic type inference for the JNI,”
+inProgram. Lang. Syst., 15th Eur. Symp. Program. (ESOP) Vienna,
+Austria, vol. 3924, P. Sestoft, Ed., Springer-Verlag, 2006, pp. 309–324,
+doi: 10.1007/11693024_21 .
+[45] M. Furr and J. S. Foster, “Checkin g type safety of foreign function calls,”
+ACM Trans. Program. Lang. Syst. , vol. 30, no. 4, pp. 18: 1–18:63, 2008,
+doi: 10.1145/1377492.1377493 .
+Shuangxiang Kan received the M.Sc. degree from
+Soochow University, in 2021. He is currently work-ing toward the Ph.D. degree with the Universityof New South Wales. His research interests include
+static and dynamic program analysis and program
+veriﬁcation.
+Authorized licensed use limited to: SASTRA. Downloaded on January 21,2026 at 11:33:26 UTC from IEEE Xplore.  Restrictions apply. 
+
+KAN et al.: CROSS-LANGUAGE TAINT ANALYSIS: GENERATING CALLER-SENSITIVE NATIVE CODE SPECIFICATION FOR JA V A 1533
+Yuhao Gao is currently working toward the Ph.D.
+degree with the Faculty of Engineering and Informa-
+tion Technology, University of Technology Sydney.His research interests incl ude mobile app analysis
+and program analysis, mainly underground mobile
+app analysis.
+Zexin Zhong is pursuing a Ph.D. degree in static
+program analysis, cyber security, and micro-services
+security, under Professor Yulei Sui at the Universityof Technology Sydney, Australia. Zexin’s work fo-
+cuses on improving static taint analysis for software
+security. He has also interned at Ant Group, wherehe developed compositional taint Analysis for large-scale enterprise systems, crucial for protecting user
+data security.
+Yulei Sui is a Scientia Associate Professor at
+the University of New South Wales, specializing
+in program analysis, secure software engineering,and machine learning. His research aims to en-hance software reliability and security through static
+analysis and veriﬁcation frameworks. Currently, he
+focuses on integrating programming languages, nat-ural languages, and machine learning for trustwor-thy machine learning and software bug detection
+using data mining and deep learning.
+Authorized licensed use limited to: SASTRA. Downloaded on January 21,2026 at 11:33:26 UTC from IEEE Xplore.  Restrictions apply. 

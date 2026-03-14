@@ -1,0 +1,38 @@
+Title - Cross Language Taint Analysis for Python and C/C++
+
+Registered Number - 127015074
+Name - Raghuraamm l
+
+Abstract - 
+In the modern Software Developement Landscape , the use of multiple programming languages within a single software project 
+has become increasingly relevant. With Integration between Python and other low level languages like C/C++ and Rust has become a common practice for 
+achieving better performance and leveraging existing libraries. However this integration introduces new security challenges as Existing 
+Static Taint Analysis tools are designed to work with a single programming language and cannot track the flow of data across multiple languages and 
+in general low level code is treated as a black box and cannot be analyzed. Hence this project aims to develop a cross language taint analysis tool for Python and C/C++ that can track
+the flow of data across multiple languages and provide a way to analyze low level code.
+
+The approach used in this project is based on the paper "Cross-Language Taint Analysis: Generating Caller-Sensitive Native Code Specification for Java" by Shuangxiang Kan, Yuhao Gao, Zexin Zhong, and Yulei Sui goes in depth
+in relation to Java and C/C++ but the same approach can be extended to Python and C/C++ as well.
+The paper describes about a technique called Caller-Sensitive Specification (CSS) which is used to track the flow of data across multiple languages.
+
+These are split into 3 phases in this project:
+1. Spy
+2. Binary Judge
+3. Systemcy Loop
+
+In the first phase (SPY) :
+    We perform AST analysis of the python code to identify
+    the taint sources and track data propagation and aliasing across the FFI layer.
+In the second phase (BINARY JUDGE) :
+    We perform binary analysis of the C/C++ code to identify
+    the sensitive sinks that may leak or taint our data.
+In the third phase (SYSTEMCY LOOP) :
+    We correlate the findings of the first two phases to identify
+    the vulnerabilities between the python caller and the native callee.
+
+By bridging the gap between high level and low level code , we can achieve a more comprehensive security analysis of the software.
+
+Reference:
+    Shuangxiang Kan, Yuhao Gao, Zexin Zhong, and Yulei Sui. 2024. Cross-Language Taint Analysis: Generating Caller-Sensitive Native Code Specification for Java. IEEE Trans. Softw. Eng. 50, 10 (October 2024), 3491–3507. https://doi.org/10.1109/TSE.2024.3370766
+    Raphaël Monat, Abdelraouf Ouadjaout, and Antoine Miné. 2021. A Multilanguage Static Analysis of Python Programs with C Extensions. In Proceedings of the 2021 ACM SIGPLAN Symposium on Principles of Programming Languages (POPL '21). Association for Computing Machinery, New York, NY, USA, 1018–1031. https://doi.org/10.1145/3437801.3441285
+    

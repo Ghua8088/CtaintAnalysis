@@ -1,0 +1,27 @@
+import ctypes
+import sys
+
+# Load the library (Assuming it would be compiled as vulnerable_lib.so/dll)
+# In a real scenario, this would be a path to a real binary.
+lib = ctypes.CDLL("./vulnerable_lib.dll")
+
+def main():
+    # Source of Taint
+    user_secret = input("Enter command to run: ")
+    
+    # Real Windows DLL Test Case
+    # WinExec is a classic 'Sink' for command injection
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    print(f"Calling kernel32.WinExec with: {user_secret}")
+    kernel32.WinExec(user_secret, 1) # TAINTED CALL
+    
+    # 3. ALIASING SCENARIO (Paper Fig 3)
+    user = user_secret
+    login_user = user 
+    
+    # Our custom DLL test
+    lib = ctypes.CDLL("./vulnerable_lib.dll")
+    lib.process_data(user, login_user) 
+
+if __name__ == "__main__":
+    main()

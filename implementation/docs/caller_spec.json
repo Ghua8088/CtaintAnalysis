@@ -1,0 +1,28 @@
+[
+  {
+    "function": "kernel32.WinExec",
+    "tainted_args": [
+      0
+    ],
+    "aliases": [],
+    "line": 16,
+    "source_file": "target_script.py",
+    "mopsa_mode": true
+  },
+  {
+    "function": "vulnerable_lib.process_data",
+    "tainted_args": [
+      0,
+      1
+    ],
+    "aliases": [
+      [
+        0,
+        1
+      ]
+    ],
+    "line": 24,
+    "source_file": "target_script.py",
+    "mopsa_mode": true
+  }
+]
