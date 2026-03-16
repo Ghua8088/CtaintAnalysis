@@ -15,7 +15,8 @@ def main():
 
     # Step 1: Python Caller Analysis
     print(f"\n[Phase 1] Analyzing Python Caller (The Spy: {target})...")
-    res = subprocess.run([sys.executable, "spy.py", target], capture_output=True, text=True)
+    spy_path = os.path.join(os.path.dirname(__file__), "spy.py")
+    res = subprocess.run([sys.executable, spy_path, target], capture_output=True, text=True)
     print(res.stdout)
     if res.returncode != 0:
         print(f"Error in Phase 1: {res.stderr}")
@@ -23,7 +24,8 @@ def main():
 
     # Step 2: C Callee Analysis & Feedback Loop
     print("\n[Phase 2 & 3] Analyzing Binary Callee & Feedback (The Judge)...")
-    res = subprocess.run([sys.executable, "binary_judge.py"], capture_output=True, text=True)
+    judge_path = os.path.join(os.path.dirname(__file__), "binary_judge.py")
+    res = subprocess.run([sys.executable, judge_path], capture_output=True, text=True)
     print(res.stdout)
     if res.returncode != 0:
         print(f"Error in Phase 2/3: {res.stderr}")

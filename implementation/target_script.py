@@ -21,7 +21,8 @@ def main():
     
     # Our custom DLL test
     lib = ctypes.CDLL("./vulnerable_lib.dll")
-    lib.process_data(user, login_user) 
+    lib.process_data(user)
+    lib.vulnerable_copy(user_secret) 
 
 if __name__ == "__main__":
     main()

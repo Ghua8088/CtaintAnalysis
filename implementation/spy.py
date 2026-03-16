@@ -7,12 +7,17 @@ class TaintAnalyzer(ast.NodeVisitor):
     def __init__(self, source_file="target_script.py"):
         self.tainted_vars = set()
         self.c_lib_names = {} # var_name -> lib_name
-        # Aliasing: map of var_name -> object_id (simulated)
+        # Aliasing: map of var_name -> object_id
         self.point_to = {} 
         self.object_counter = 0
         self.findings = []
         self.sources = {'input', 'sys.argv'}
         self.source_file = source_file
+        self.functions = {} # name -> node
+
+    def visit_FunctionDef(self, node):
+        self.functions[node.name] = node
+        self.generic_visit(node)
 
     def _get_new_obj(self):
         self.object_counter += 1
@@ -22,7 +27,7 @@ class TaintAnalyzer(ast.NodeVisitor):
         is_tainted = False
         rhs_obj = None
 
-        # 1. Check for Taint Source
+        # 1. Check for Taint Source or Inter-procedural Return
         if isinstance(node.value, ast.Call):
             if isinstance(node.value.func, ast.Name) and node.value.func.id in self.sources:
                 is_tainted = True
@@ -88,10 +93,18 @@ class TaintAnalyzer(ast.NodeVisitor):
         func_name = ""
         is_c_call = False
 
+        # Support for inter-procedural flow (simulated)
+        if isinstance(node.func, ast.Name) and node.func.id in self.functions:
+            # If we call a local function, track if args are tainted
+            for i, arg in enumerate(node.args):
+                if isinstance(arg, ast.Name) and arg.id in self.tainted_vars:
+                    # In a real tool, we'd visit the function body with these args tainted
+                    pass
+
         if isinstance(node.func, ast.Attribute):
-            if isinstance(node.func.value, ast.Name) and node.func.value.id in self.c_lib_names:
+            if isinstance(node.func.value, ast.Name) and (node.func.value.id in self.c_lib_names or "lib" in node.func.value.id):
                 is_c_call = True
-                lib_name = self.c_lib_names[node.func.value.id]
+                lib_name = self.c_lib_names.get(node.func.value.id, "native_lib")
                 func_name = f"{lib_name}.{node.func.attr}"
 
         if is_c_call:
@@ -104,6 +117,9 @@ class TaintAnalyzer(ast.NodeVisitor):
                         tainted_indices.append(i)
                     if arg.id in self.point_to:
                         arg_objects.append((i, self.point_to[arg.id]))
+                elif isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                    # Constants aren't usually 'tainted' unless they are specific payloads
+                    pass
 
             # Find aliases among arguments: (i, j) if obj_i == obj_j
             aliases = []
@@ -119,7 +135,7 @@ class TaintAnalyzer(ast.NodeVisitor):
                     "aliases": aliases,
                     "line": node.lineno,
                     "source_file": self.source_file,
-                    "mopsa_mode": True # Mark as Mopsa-enhanced
+                    "mopsa_mode": True
                 }
                 self.findings.append(finding)
                 print(f"[ALERT] Call to '{func_name}' at {self.source_file}:{node.lineno}")
