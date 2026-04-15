@@ -1,9 +1,14 @@
 import ctypes
 import sys
 
+import os
+
 # Load the library (Assuming it would be compiled as vulnerable_lib.so/dll)
 # In a real scenario, this would be a path to a real binary.
-lib = ctypes.CDLL("./vulnerable_lib.dll")
+dll_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "vulnerable_lib.dll")
+if not os.path.exists(dll_path):
+    dll_path = "./vulnerable_lib.dll"
+lib = ctypes.CDLL(dll_path)
 
 def main():
     # Source of Taint

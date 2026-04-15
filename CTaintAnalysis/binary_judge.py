@@ -21,12 +21,20 @@ def binary_judge(spec_path):
     with open(spec_path, "r") as f: spec = json.load(f)
 
     # Common Windows DLL locations
-    sys_paths = ["C:\\Windows\\System32\\", "./"]
-
+    sys_paths = ["C:\\Windows\\System32\\", "./", "../", "implementation", "implementation/tests"]
+    
     # 1. Group calls by library
     lib_groups = {}
     for call in spec:
         lib_name = call["function"].split(".")[0]
+        
+        # Add source file's directory and its parent to search path
+        if "source_file" in call:
+            src_dir = os.path.dirname(os.path.abspath(call["source_file"]))
+            sys_paths.append(src_dir)
+            sys_paths.append(os.path.dirname(src_dir))
+
+        if lib_name not in lib_groups: lib_groups[lib_name] = []
         if lib_name not in lib_groups: lib_groups[lib_name] = []
         lib_groups[lib_name].append(call)
 
@@ -293,6 +301,8 @@ def binary_judge(spec_path):
     # Backup: Report NO findings only if loop finishes empty
     if not findings:
             print("[+] No cross-language vulnerabilities detected via direct taint tracking.")
+            
+    return findings
 
 if __name__ == "__main__":
     binary_judge("caller_spec.json")

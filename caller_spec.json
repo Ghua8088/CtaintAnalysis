@@ -1,32 +1,32 @@
 [
   {
-    "function": "kernel32.WinExec",
+    "function": "vulnerable_lib_extended.read_file_unsafe",
     "tainted_args": [
       0
     ],
     "aliases": [],
-    "line": 16,
-    "source_file": "implementation/target_script.py",
+    "line": 21,
+    "source_file": "D:\\mini-project\\implementation\\target_script_filetraversal.py",
     "mopsa_mode": true
   },
   {
-    "function": "vulnerable_lib.process_data",
+    "function": "vulnerable_lib_extended.delete_file_unsafe",
     "tainted_args": [
       0
     ],
     "aliases": [],
-    "line": 24,
-    "source_file": "implementation/target_script.py",
+    "line": 31,
+    "source_file": "D:\\mini-project\\implementation\\target_script_filetraversal.py",
     "mopsa_mode": true
   },
   {
-    "function": "vulnerable_lib.vulnerable_copy",
+    "function": "vulnerable_lib_extended.load_config",
     "tainted_args": [
       0
     ],
     "aliases": [],
-    "line": 25,
-    "source_file": "implementation/target_script.py",
+    "line": 40,
+    "source_file": "D:\\mini-project\\implementation\\target_script_filetraversal.py",
     "mopsa_mode": true
   }
 ]

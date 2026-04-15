@@ -7,6 +7,7 @@ class TaintAnalyzer(ast.NodeVisitor):
     def __init__(self, source_file="target_script.py"):
         self.tainted_vars = set()
         self.c_lib_names = {} # var_name -> lib_name
+        self.string_vars = {} # var_name -> string literal value for resolving args
         # Aliasing: map of var_name -> object_id
         self.point_to = {} 
         self.object_counter = 0
@@ -46,14 +47,36 @@ class TaintAnalyzer(ast.NodeVisitor):
                 # Alias creation: x = y
                 rhs_obj = self.point_to[node.value.id]
 
+        # 2.5 Track basic string assignments for library paths
+        if isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    self.string_vars[target.id] = node.value.value
+        elif isinstance(node.value, ast.Str):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    self.string_vars[target.id] = node.value.s
+
         # 3. Track C library loading and function metadata (argtypes/restype)
         if isinstance(node.value, ast.Call):
             if isinstance(node.value.func, ast.Attribute) and node.value.func.attr in ['CDLL', 'WinDLL']:
                 lib_filename = ""
-                if node.value.args and isinstance(node.value.args[0], ast.Constant):
-                    lib_filename = node.value.args[0].value
-                elif node.value.args and isinstance(node.value.args[0], ast.Str): # Python < 3.8
-                    lib_filename = node.value.args[0].s
+                if node.value.args:
+                    arg_node = node.value.args[0]
+                    if isinstance(arg_node, ast.Constant):
+                        lib_filename = arg_node.value
+                    elif isinstance(arg_node, ast.Str): # Python < 3.8
+                        lib_filename = arg_node.s
+                    elif isinstance(arg_node, ast.Name) and arg_node.id in self.string_vars:
+                        lib_filename = self.string_vars[arg_node.id]
+                    # Attempt a heuristic for os.path.join calls if string not found directly
+                    elif isinstance(arg_node, ast.Call) and getattr(arg_node.func, "attr", "") == "join":
+                        # Simplistic fallback
+                        for sub_arg in getattr(arg_node, "args", []):
+                            if isinstance(sub_arg, ast.Constant) and ".dll" in str(sub_arg.value):
+                                lib_filename = sub_arg.value
+                            elif isinstance(sub_arg, ast.Str) and ".dll" in sub_arg.s:
+                                lib_filename = sub_arg.s
                 
                 # Cleanup filename (e.g., "./vulnerable_lib.dll" -> "vulnerable_lib")
                 if lib_filename:

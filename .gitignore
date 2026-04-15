@@ -1,0 +1,9 @@
+*.egg-info
+*.egg
+*.html
+*.json
+*.zip
+.dll
+*.png
+__pycache__
+implementation

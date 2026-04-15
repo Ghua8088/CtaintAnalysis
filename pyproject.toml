@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "CTaintAnalysis"
+version = "0.1.0"
+authors = [
+  { name="ghua8088" },
+]
+description = "Cross-Language Taint Analysis for Python/C FFI"
+requires-python = ">=3.8"
+dependencies = [
+    "pefile",
+    "capstone"
+]
+
+[project.scripts]
+Ctaint = "CTaintAnalysis.cli:main"
+
+[tool.setuptools]
+packages = ["CTaintAnalysis"]
+
+[tool.pytest.ini_options]
+norecursedirs = ["implementation/tests", "tests"]
+
+[tool.black]
+exclude = '''
+/(
+    \.git
+  | \.hg
+  | \.mypy_cache
+  | \.tox
+  | \.venv
+  | _build
+  | buck-out
+  | build
+  | dist
+  | *.egg-info
+  | *.egg
+  | *.html
+  | implementation/
+)/
+'''
