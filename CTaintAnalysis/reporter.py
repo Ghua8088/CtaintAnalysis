@@ -31,7 +31,16 @@ def generate_html_report(findings, output_path=None):
                 sink_node = f"sink_{idx}_{s_idx}"
                 # Cleanup sink string for display
                 clean_sink = sink.replace(" (TAINTED/CONTROLLED ARG)", "").replace(" (Likely Safe)", "")
-                mermaid_code.append(f'{sink_node}["Vulnerable Sink\\n{clean_sink}"]:::sink')
+                
+                # Append risk directly to the sink node
+                node_text = f"Vulnerable Sink\\n{clean_sink}"
+                if 'assigned_risk' in f:
+                    # Make string HTML friendly for mermaid
+                    short_risk = f['assigned_risk'].split('.')[1].strip() if '.' in f['assigned_risk'] else f['assigned_risk']
+                    if 'potential' in short_risk or 'risk' in short_risk.lower():
+                        node_text += f"<br/><i>⚠️ {short_risk}</i>"
+
+                mermaid_code.append(f'{sink_node}["{node_text}"]:::sink')
                 
                 edge_label = "|Data Flow Confirmed|" if "TAINTED" in sink else "|Flow Reaches|"
                 mermaid_code.append(f'{c_node} -->{edge_label} {sink_node}')
